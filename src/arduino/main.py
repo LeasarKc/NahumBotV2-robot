@@ -15,6 +15,7 @@ class ArduinoSensorInterface:
             baud_rate (int): Velocidad de comunicación (debe coincidir con el Arduino)
             timeout (int): Tiempo de espera en segundos para la respuesta
         """
+        self.serial_conn = None
         if (is_simulation_mode):
             print("Modo simulacion")
         else:
@@ -26,8 +27,8 @@ class ArduinoSensorInterface:
                 # Leer mensajes iniciales del Arduino
                 self._flush_input()
             except serial.SerialException as e:
-                print(f"Error al conectar con Arduino: {e}")
-                sys.exit(1)
+                print(f"Advertencia: no se pudo conectar con Arduino en {port}: {e}")
+                self.serial_conn = None
     
     def _flush_input(self):
         """Limpia el buffer de entrada para eliminar datos antiguos"""
@@ -55,6 +56,10 @@ class ArduinoSensorInterface:
             return {'turbidez': turbidez, 'tds': tds}
         
         else:
+            if not self.serial_conn:
+                print("Arduino no conectado; no se pueden leer sensores.")
+                return None
+
             valid_types = ['tds', 'turbidez', 'todos', 'bombaestado', 'llenar', 'vaciar', 'ninguno']
             if sensor_type.lower() not in valid_types:
                 print(f"Tipo de sensor no válido. Opciones: {', '.join(valid_types)}")

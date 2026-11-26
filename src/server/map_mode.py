@@ -1,5 +1,4 @@
 import math
-from motor.engine_test import backward, forward, turn_left, turn_right, stop
 
 def calculate_distance(coord1, coord2):
     # Calculate the distance between two points using the Haversine formula

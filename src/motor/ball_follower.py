@@ -2,7 +2,7 @@ import cv2
 import numpy as np
 import imutils
 import time
-from motor.engine_test import backward, forward, turn_left_dog, turn_right_dog, stop
+from motor.brushless_movement import backward, forward, turn_left_dog, turn_right_dog, stop
 
 # Rango de color para el verde (ajustar según sea necesario)
 greenLower = (40, 108, 80)
@@ -116,11 +116,6 @@ def dogStep(camera):
                         forward()
                 
                 last_print_time = time.time()
-
-    key = cv2.waitKey(1) & 0xFF
-
-    if key == ord("q"):
-        return False
 
     return True
 

@@ -1,18 +1,36 @@
-from gpiozero import DigitalOutputDevice
-from gpiozero.pins.pigpio import PiGPIOFactory
 import sys
 import threading
+from constants import is_simulation_mode
 
-# Configuración de la fábrica PiGPIO para el control remoto del GPIO
-factory = PiGPIOFactory(host='localhost', port=8888)
-
-# Configuración de los pines GPIO donde se conectarán los motores
+# Configuración de los pines GPIO donde se conectarán las bombas (lógica activa en LOW)
 ESC_PIN1 = 23  # Bomba de llenado
 ESC_PIN2 = 24  # Bomba de vaciado
 
-# Inicialización de pines como dispositivos de salida con la fábrica remota
-pump_fill = DigitalOutputDevice(ESC_PIN1, pin_factory=factory)
-pump_empty = DigitalOutputDevice(ESC_PIN2, pin_factory=factory)
+
+class _MockDigitalOutput:
+    def __init__(self, pin, initial_value=True):
+        self.pin = pin
+        self.value = initial_value
+
+    def on(self):
+        self.value = True
+
+    def off(self):
+        self.value = False
+
+
+if is_simulation_mode:
+    pump_fill = _MockDigitalOutput(ESC_PIN1, initial_value=True)
+    pump_empty = _MockDigitalOutput(ESC_PIN2, initial_value=True)
+    print("Modo simulación activado: bombas de agua simuladas.")
+else:
+    from gpiozero import DigitalOutputDevice
+    from gpiozero.pins.lgpio import LGPIOFactory
+
+    factory = LGPIOFactory()
+    # Inicializar en HIGH para mantener ambas bombas apagadas al arrancar
+    pump_fill = DigitalOutputDevice(ESC_PIN1, initial_value=True, pin_factory=factory)
+    pump_empty = DigitalOutputDevice(ESC_PIN2, initial_value=True, pin_factory=factory)
 
 def bomb_mode_none():
     """

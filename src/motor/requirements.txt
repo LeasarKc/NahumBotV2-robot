@@ -1,2 +1,4 @@
-gpio==1.0.0
-RPi.GPIO==0.7.1
+# En Raspberry Pi OS (Debian Trixie), instalar preferiblemente vía apt:
+#   sudo apt install -y python3-gpiozero python3-lgpio
+gpiozero>=2.0
+lgpio>=0.2.2.0

@@ -74,31 +74,22 @@ def control_motors(action):
     global running
     running = True
 
-    #print(f"Running state before loop: {running}", flush=True)
     while running:
-        #print(f"Starting motor control with action: {action}")
-        '''
-        if (movement_mode == "dog"):
-            print("antes del dog step")
-            dogStep()
-            print("despues del dog step")
-    
-        else:
-        '''          
         if action == "forward":
-            forward()
+            forward(movement_speed)
         elif action == "backward":
-            backward()
+            backward(movement_speed)
         elif action == "turn_left":
-            turn_left()
+            turn_left(movement_speed)
         elif action == "turn_right":
-            turn_right()
+            turn_right(movement_speed)
         elif action == "stop":
-            stop()
             print("Entro en stop del command")
-
+            stop_motors()
+            break
         else:
             stop_motors()
+            break
         time.sleep(0.1)  # Adjust the sleep time as needed
 
 def dog_control(camera):
@@ -164,11 +155,11 @@ def mapStep(target_coords, _current_coords, current_orientation):
 
     if abs(angle_diff) > 25:  # Threshold angle in degrees
         if angle_diff > 0:
-            turn_right(0, movement_speed)
+            turn_right(movement_speed)
         else:
-            turn_left(movement_speed, 0)
+            turn_left(movement_speed)
     else:
-        forward(movement_speed, movement_speed)
+        forward(movement_speed)
         if is_simulation_mode:
             # Move in the direction of the current orientation
             current_coords = move_in_direction_simulation(current_coords, current_orientation, movement_speed)
@@ -176,7 +167,11 @@ def mapStep(target_coords, _current_coords, current_orientation):
     if (is_simulation_mode):
         current_orientation = bearing
 
-    time.sleep(6)
+    # Espera interrumpible para poder detener el modo mapa sin esperar los 6s completos
+    for _ in range(60):
+        if not running:
+            break
+        time.sleep(0.1)
 
     return current_orientation
 
@@ -329,24 +324,18 @@ async def control_robot(command: Command):
     global motor_thread
     action = command.action.lower()
 
-    '''
-    if (is_simulation_mode):
-        return {
-            "status": "success",
-            "action": action,
-            "current_status": get_current_status()
-        }
-    '''
-
     # Stop any ongoing motor control before starting a new one
     if motor_thread is not None and motor_thread.is_alive():
         stop_motors()
         motor_thread.join()  # Wait for the thread to finish
 
     if (movement_mode == "control"):
-        # Start a new thread to control the motors
-        motor_thread = threading.Thread(target=control_motors, args=(action,))
-        motor_thread.start()
+        if action == "stop":
+            stop_motors()
+        else:
+            # Start a new thread to control the motors
+            motor_thread = threading.Thread(target=control_motors, args=(action,))
+            motor_thread.start()
 
     return {
             "status": "success",
@@ -355,39 +344,9 @@ async def control_robot(command: Command):
         }
 
 
-# Control bot endpoint
-@app.post("/control-robot")
-async def control_robot(command: Command):
-    print("control_robot")
-    print(command)
-
-    global motor_thread
-    action = command.action.lower()
-
-    '''
-    if (is_simulation_mode):
-        return {
-            "status": "success",
-            "action": action,
-            "current_status": get_current_status()
-        }
-    '''
-
-    # Stop any ongoing motor control before starting a new one
-    if motor_thread is not None and motor_thread.is_alive():
-        stop_motors()
-        motor_thread.join()  # Wait for the thread to finish
-
-    if (movement_mode == "control"):
-        # Start a new thread to control the motors
-        motor_thread = threading.Thread(target=control_motors, args=(action,))
-        motor_thread.start()
-
-    return {
-            "status": "success",
-            "action": action,
-            "current_status": get_current_status()
-        }
+@app.on_event("shutdown")
+def shutdown_event():
+    stop_motors()
 
 @app.websocket('/current-location')
 async def current_location(websocket: WebSocket):
