@@ -1,4 +1,4 @@
-from typing import Union
+from typing import Optional, Union
 import asyncio
 
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect, HTTPException
@@ -66,6 +66,7 @@ print(
 
 class Command(BaseModel):
     action: str
+    speed: Optional[int] = None
 
 class WaterBombMode(BaseModel):
     mode: str
@@ -379,10 +380,18 @@ async def change_target(command: CommandChangeTarget):
 # Control bot endpoint
 @app.post("/control-robot")
 async def control_robot(command: Command):
-    global motor_thread, running, current_action
+    global motor_thread, running, current_action, movement_speed
     action = command.action.lower().strip()
 
     with motor_lock:
+        speed_changed = False
+        if command.speed is not None:
+            new_speed = max(0, min(100, int(command.speed)))
+            if new_speed != movement_speed:
+                movement_speed = new_speed
+                speed_changed = True
+                print(f"movement_speed actualizado con acción: {movement_speed}")
+
         if action not in VALID_CONTROL_ACTIONS or action == "stop":
             if motor_thread is not None and motor_thread.is_alive():
                 stop_motors()
@@ -390,8 +399,8 @@ async def control_robot(command: Command):
             elif running or current_action != "stop":
                 stop_motors()
         elif movement_mode == "control":
-            # Si ya está ejecutando exactamente la misma acción, evitar detener y reiniciar los ESC
-            if running and current_action == action:
+            # Evitar reenviar el mismo pulso si ni la acción ni la velocidad cambiaron
+            if running and current_action == action and not speed_changed:
                 pass
             else:
                 if motor_thread is not None and motor_thread.is_alive():
