@@ -50,6 +50,8 @@ import math
 # Global variable to control the motor state
 
 running = False
+current_action = "stop"
+motor_lock = threading.Lock()
 motor_thread = None
 aux_thread = None
 movement_mode = "control" # control, dog, map, path
@@ -70,27 +72,20 @@ current_coords = {
 aux_running = False # for de bug porpuses
 current_orientation = 0
 
-def control_motors(action):
-    global running
-    running = True
+VALID_CONTROL_ACTIONS = {"forward", "backward", "turn_left", "turn_right", "stop"}
 
-    while running:
-        if action == "forward":
-            forward(movement_speed)
-        elif action == "backward":
-            backward(movement_speed)
-        elif action == "turn_left":
-            turn_left(movement_speed)
-        elif action == "turn_right":
-            turn_right(movement_speed)
-        elif action == "stop":
-            print("Entro en stop del command")
-            stop_motors()
-            break
-        else:
-            stop_motors()
-            break
-        time.sleep(0.1)  # Adjust the sleep time as needed
+
+def _apply_control_action(action, speed):
+    if action == "forward":
+        forward(speed)
+    elif action == "backward":
+        backward(speed)
+    elif action == "turn_left":
+        turn_left(speed)
+    elif action == "turn_right":
+        turn_right(speed)
+    else:
+        stop_motors()
 
 def dog_control(camera):
     global running
@@ -198,8 +193,9 @@ def map_control():
             current_orientation = aux
 
 def stop_motors():
-    global running
+    global running, current_action
     running = False
+    current_action = "stop"
     stop()  # Ensure motors are stopped when exiting
 
 def stop_aux():
@@ -232,11 +228,15 @@ async def current_status():
 # Change speed endpoint
 @app.put("/change-speed")
 async def change_speed(command: CommandSpeed):
-    print("movement_speed")
-    print(command)
-
     global movement_speed
-    movement_speed = command.movement_speed
+    new_speed = max(0, min(100, command.movement_speed))
+
+    with motor_lock:
+        if new_speed != movement_speed:
+            movement_speed = new_speed
+            print(f"movement_speed actualizado: {movement_speed}")
+            if movement_mode == "control" and running and current_action in VALID_CONTROL_ACTIONS and current_action != "stop":
+                _apply_control_action(current_action, movement_speed)
 
     return {
             "status": "success",
@@ -265,9 +265,12 @@ async def change_movement_mode(command: CommandMode):
     movement_mode = command.movement_mode
 
     # Stop any ongoing motor control before starting a new one
-    if motor_thread is not None and motor_thread.is_alive():
-        stop_motors()
-        motor_thread.join()  # Wait for the thread to finish
+    with motor_lock:
+        if motor_thread is not None and motor_thread.is_alive():
+            stop_motors()
+            motor_thread.join()  # Wait for the thread to finish
+        elif running or current_action != "stop":
+            stop_motors()
 
     if aux_thread is not None and aux_thread.is_alive():
         stop_aux()
@@ -318,24 +321,27 @@ async def change_target(command: CommandChangeTarget):
 # Control bot endpoint
 @app.post("/control-robot")
 async def control_robot(command: Command):
-    print("control_robot")
-    print(command)
+    global motor_thread, running, current_action
+    action = command.action.lower().strip()
 
-    global motor_thread
-    action = command.action.lower()
-
-    # Stop any ongoing motor control before starting a new one
-    if motor_thread is not None and motor_thread.is_alive():
-        stop_motors()
-        motor_thread.join()  # Wait for the thread to finish
-
-    if (movement_mode == "control"):
-        if action == "stop":
-            stop_motors()
-        else:
-            # Start a new thread to control the motors
-            motor_thread = threading.Thread(target=control_motors, args=(action,))
-            motor_thread.start()
+    with motor_lock:
+        if action not in VALID_CONTROL_ACTIONS or action == "stop":
+            if motor_thread is not None and motor_thread.is_alive():
+                stop_motors()
+                motor_thread.join()
+            elif running or current_action != "stop":
+                stop_motors()
+        elif movement_mode == "control":
+            # Si ya está ejecutando exactamente la misma acción, evitar detener y reiniciar los ESC
+            if running and current_action == action:
+                pass
+            else:
+                if motor_thread is not None and motor_thread.is_alive():
+                    stop_motors()
+                    motor_thread.join()
+                running = True
+                current_action = action
+                _apply_control_action(action, movement_speed)
 
     return {
             "status": "success",
