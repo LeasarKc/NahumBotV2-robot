@@ -35,8 +35,9 @@ class ArduinoSensorInterface:
     def _flush_input(self):
         """Limpia el buffer de entrada para eliminar datos antiguos"""
         time.sleep(0.5)
-        while self.serial_conn.in_waiting:
-            print(f"Mensaje de Arduino: {self.serial_conn.readline().decode('utf-8').strip()}")
+        while self.serial_conn and self.serial_conn.in_waiting:
+            raw = self.serial_conn.readline()
+            print(f"Mensaje de Arduino: {raw.decode('utf-8', errors='replace').strip()}")
             time.sleep(0.1)
     
     def get_sensor_data(self, sensor_type):
@@ -83,7 +84,7 @@ class ArduinoSensorInterface:
             # Procesa los datos recibidos
             result = {}
             while self.serial_conn.in_waiting:
-                response = self.serial_conn.readline().decode('utf-8').strip()
+                response = self.serial_conn.readline().decode('utf-8', errors='replace').strip()
                 print("response: ",response)
                 if sensor_type == 'bombaestado':
                     response = response.strip()

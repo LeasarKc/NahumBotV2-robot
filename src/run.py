@@ -141,6 +141,22 @@ def parse_args() -> argparse.Namespace:
         default=None,
         help="Ruta del archivo CSV de trayectoria (por defecto: trayectoria.csv)",
     )
+    parser.add_argument(
+        "--camera-source",
+        "--camera_source",
+        dest="camera_source",
+        choices=["auto", "picamera2", "opencv"],
+        default=None,
+        help="Backend de cámara: auto (intenta Picamera2 y luego OpenCV), picamera2 o opencv",
+    )
+    parser.add_argument(
+        "--camera-index",
+        "--camera_index",
+        dest="camera_index",
+        type=int,
+        default=None,
+        help="Índice de la cámara (por defecto: 0)",
+    )
     return parser.parse_args()
 
 
@@ -182,6 +198,10 @@ def main() -> None:
         os.environ["LOG_TRAJECTORY"] = "1"
     if args.trajectory_file:
         os.environ["TRAJECTORY_LOG_FILE"] = args.trajectory_file
+    if args.camera_source:
+        os.environ["CAMERA_SOURCE"] = args.camera_source
+    if args.camera_index is not None:
+        os.environ["CAMERA_INDEX"] = str(args.camera_index)
 
     import uvicorn
 

@@ -9,7 +9,7 @@ from geojson import Point
 from pydantic import BaseModel
 from gps.arduino_gps import close_gps_serial, read_gps_from_serial
 from gps.trajectory_logger import TrajectoryLogger, read_trajectory_csv
-from camera.main import get_image
+from camera.main import get_image, init_camera
 from constants import (
     disable_arduino,
     disable_camera,
@@ -37,7 +37,7 @@ if disable_camera:
     camera = None
     print("Módulo de cámara desactivado (--no-camera).")
 else:
-    camera = cv2.VideoCapture(0)
+    camera = init_camera()
 
 arduino = ArduinoSensorInterface()
 trajectory_logger = (
@@ -495,7 +495,7 @@ async def websocket_kamavinga(websocket: WebSocket):
     global camera
     await websocket.accept()
 
-    if disable_camera or camera is None:
+    if disable_camera:
         print("Módulo de cámara desactivado (--no-camera): no se enviarán frames.")
         try:
             while not is_shutting_down:
@@ -504,17 +504,32 @@ async def websocket_kamavinga(websocket: WebSocket):
             print("Cliente desconectado del WebSocket /socket-camera")
         return
 
-    width, height = 640, 500
+    if camera is None or not camera.isOpened():
+        print("Cámara no disponible: WebSocket /socket-camera en espera sin enviar frames.")
+        try:
+            while not is_shutting_down:
+                await websocket.receive_text()
+        except (WebSocketDisconnect, asyncio.CancelledError):
+            print("Cliente desconectado del WebSocket /socket-camera")
+        return
 
+    empty_frame_logged = False
     try:
         while not is_shutting_down:
-            image = get_image(camera)
-            await websocket.send_text(image)
-            await asyncio.sleep(0.05)  # Controla la tasa de envío
+            image = await asyncio.to_thread(get_image, camera)
+            if image:
+                empty_frame_logged = False
+                await websocket.send_text(image)
+                await asyncio.sleep(0.05)  # ~20 FPS máx
+            else:
+                if not empty_frame_logged:
+                    print("Advertencia: la cámara devolvió un frame vacío, reintentando...")
+                    empty_frame_logged = True
+                await asyncio.sleep(0.5)
     except (WebSocketDisconnect, asyncio.CancelledError):
         print("Cliente desconectado del WebSocket /socket-camera")
     except Exception as e:
-        print(f"Error: {e}")                
+        print(f"Error en WebSocket /socket-camera: {e}")                
 
 
 @app.get("/trajectory-log")
