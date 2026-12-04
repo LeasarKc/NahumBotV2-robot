@@ -127,6 +127,20 @@ def parse_args() -> argparse.Namespace:
         default=None,
         help="Baudrate del GPS (ej. 9600 o 115200)",
     )
+    parser.add_argument(
+        "--log-trajectory",
+        "--log_trajectory",
+        dest="log_trajectory",
+        action="store_true",
+        help="Guarda cada segundo las coordenadas, estadísticas y fecha/hora en trayectoria.csv",
+    )
+    parser.add_argument(
+        "--trajectory-file",
+        "--trajectory_file",
+        dest="trajectory_file",
+        default=None,
+        help="Ruta del archivo CSV de trayectoria (por defecto: trayectoria.csv)",
+    )
     return parser.parse_args()
 
 
@@ -164,6 +178,10 @@ def main() -> None:
         os.environ["GPS_SERIAL_PORT"] = args.gps_port
     if args.gps_baudrate is not None:
         os.environ["GPS_BAUDRATE"] = str(args.gps_baudrate)
+    if args.log_trajectory:
+        os.environ["LOG_TRAJECTORY"] = "1"
+    if args.trajectory_file:
+        os.environ["TRAJECTORY_LOG_FILE"] = args.trajectory_file
 
     import uvicorn
 

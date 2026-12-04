@@ -2,11 +2,13 @@ from typing import Union
 import asyncio
 
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect, HTTPException
+from fastapi.responses import Response
 
 from fastapi.testclient import TestClient
 from geojson import Point
 from pydantic import BaseModel
 from gps.arduino_gps import close_gps_serial, read_gps_from_serial
+from gps.trajectory_logger import TrajectoryLogger, read_trajectory_csv
 from camera.main import get_image
 from constants import (
     disable_arduino,
@@ -15,8 +17,10 @@ from constants import (
     disable_motors,
     disable_waterbomb,
     is_simulation_mode,
+    log_trajectory,
     simulate_gps,
     simulated_base64_image,
+    trajectory_log_file,
 )
 from motor.brushless_movement import backward, forward, turn_left, turn_right, stop
 from motor.ball_follower import dogStep
@@ -36,6 +40,17 @@ else:
     camera = cv2.VideoCapture(0)
 
 arduino = ArduinoSensorInterface()
+trajectory_logger = (
+    TrajectoryLogger(
+        reader_fn=read_gps_from_serial,
+        file_path=trajectory_log_file,
+        interval_seconds=1.0,
+    )
+    if (log_trajectory and not disable_gps)
+    else None
+)
+if log_trajectory and disable_gps:
+    print("Advertencia: --log-trajectory ignorado porque el GPS está desactivado (--no-gps).")
 
 print(
     "Estado de módulos -> "
@@ -44,7 +59,8 @@ print(
     f"gps={'OFF' if disable_gps else ('SIM' if (is_simulation_mode or simulate_gps) else 'ON')} | "
     f"camera={'OFF' if disable_camera else 'ON'} | "
     f"arduino={'OFF' if disable_arduino else 'ON'} | "
-    f"waterbomb={'OFF' if disable_waterbomb else 'ON'}"
+    f"waterbomb={'OFF' if disable_waterbomb else 'ON'} | "
+    f"log_trajectory={'ON (' + trajectory_log_file + ')' if trajectory_logger else 'OFF'}"
 )
 
 
@@ -68,6 +84,8 @@ def read_root():
     return {
         "Hello": "World",
         "simulation_mode": is_simulation_mode,
+        "log_trajectory": trajectory_logger is not None,
+        "trajectory_log_file": trajectory_log_file if trajectory_logger else None,
         "modules": {
             "motors": not disable_motors,
             "gps": not disable_gps,
@@ -390,10 +408,18 @@ async def control_robot(command: Command):
         }
 
 
+@app.on_event("startup")
+def startup_event():
+    if trajectory_logger is not None:
+        trajectory_logger.start()
+
+
 @app.on_event("shutdown")
 def shutdown_event():
     global is_shutting_down
     is_shutting_down = True
+    if trajectory_logger is not None:
+        trajectory_logger.stop()
     stop_motors()
     close_gps_serial()
     if camera is not None:
@@ -422,6 +448,7 @@ async def current_location(websocket: WebSocket):
     waiting_for_fix_logged = False
     try:
         while not is_shutting_down:
+            cycle_start = time.monotonic()
             try:
                 gps_location = await asyncio.to_thread(read_gps_from_serial)
                 if gps_location is not None:
@@ -444,6 +471,8 @@ async def current_location(websocket: WebSocket):
                         "coordinates": gps_point,
                         "orientation": current_orientation,
                         "speed": speed,
+                        "error_m": gps_location.get("error_m"),
+                        "fix_mode": gps_location.get("fix_mode"),
                     })
                 elif not waiting_for_fix_logged:
                     print("GPS sin fix válido todavía, esperando datos...")
@@ -454,7 +483,8 @@ async def current_location(websocket: WebSocket):
             except Exception as e:
                 print(f"Error inesperado en WebSocket /current-location: {e}")
 
-            await asyncio.sleep(1)  # Pequeña pausa antes de repetir el bucle
+            elapsed = time.monotonic() - cycle_start
+            await asyncio.sleep(max(0.1, 1.0 - elapsed))
     except (WebSocketDisconnect, asyncio.CancelledError):
         print("Cliente desconectado del WebSocket /current-location")
 
@@ -485,6 +515,32 @@ async def websocket_kamavinga(websocket: WebSocket):
         print("Cliente desconectado del WebSocket /socket-camera")
     except Exception as e:
         print(f"Error: {e}")                
+
+
+@app.get("/trajectory-log")
+async def get_trajectory_log():
+    data = await asyncio.to_thread(read_trajectory_csv, trajectory_log_file)
+    return {
+        "status": "success",
+        "logging_active": trajectory_logger is not None,
+        **data,
+    }
+
+
+@app.get("/trajectory-log/download")
+async def download_trajectory_log():
+    data = await asyncio.to_thread(read_trajectory_csv, trajectory_log_file)
+    if not data.get("exists"):
+        raise HTTPException(
+            status_code=404,
+            detail=f"Archivo de trayectoria no encontrado ({trajectory_log_file})",
+        )
+    filename = data["filename"]
+    return Response(
+        content=data["csv"],
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
 
 
 @app.get("/sensors")

@@ -21,4 +21,8 @@ disable_waterbomb = _env_bool("DISABLE_WATERBOMB", False)
 # Permite simular el GPS aunque el resto esté en modo hardware
 simulate_gps = _env_bool("SIMULATE_GPS", False)
 
+# Registro de trayectoria GPS cada segundo en archivo CSV
+log_trajectory = _env_bool("LOG_TRAJECTORY", False)
+trajectory_log_file = os.getenv("TRAJECTORY_LOG_FILE", "trayectoria.csv")
+
 simulated_base64_image = 'iVBORw0KGgoAAAANSUhEUgAAAAUAAAAFCAYAAACNbyblAAAAHElEQVQI12P4//8/w38GIAXDIBKE0DHxgljNBAAO9TXL0Y4OHwAAAABJRU5ErkJggg=='
