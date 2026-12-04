@@ -157,6 +157,32 @@ def parse_args() -> argparse.Namespace:
         default=None,
         help="Índice de la cámara (por defecto: 0)",
     )
+    parser.add_argument(
+        "--flip-camera",
+        "--flip_camera",
+        dest="flip_camera",
+        nargs="?",
+        const="180",
+        default=None,
+        choices=["none", "v", "h", "both", "180"],
+        help="Voltea la imagen en el robot: sin valor o '180'/'both' rota 180°, 'v' vertical, 'h' horizontal",
+    )
+    parser.add_argument(
+        "--camera-quality",
+        "--camera_quality",
+        dest="camera_quality",
+        type=int,
+        default=None,
+        help="Calidad JPEG del stream (10-100, por defecto: 85)",
+    )
+    parser.add_argument(
+        "--lens-position",
+        "--lens_position",
+        dest="lens_position",
+        type=float,
+        default=None,
+        help="Enfoque manual en dioptrías para Pi Camera v3 (0.0 = infinito; si se omite usa autofocus continuo)",
+    )
     return parser.parse_args()
 
 
@@ -202,6 +228,12 @@ def main() -> None:
         os.environ["CAMERA_SOURCE"] = args.camera_source
     if args.camera_index is not None:
         os.environ["CAMERA_INDEX"] = str(args.camera_index)
+    if args.flip_camera is not None:
+        os.environ["CAMERA_FLIP"] = args.flip_camera
+    if args.camera_quality is not None:
+        os.environ["CAMERA_JPEG_QUALITY"] = str(args.camera_quality)
+    if args.lens_position is not None:
+        os.environ["CAMERA_LENS_POSITION"] = str(args.lens_position)
 
     import uvicorn
 
