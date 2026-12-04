@@ -22,7 +22,14 @@ from constants import (
     simulated_base64_image,
     trajectory_log_file,
 )
-from motor.brushless_movement import backward, forward, turn_left, turn_right, stop
+from motor.brushless_movement import (
+    backward,
+    forward,
+    get_motor_state,
+    stop,
+    turn_left,
+    turn_right,
+)
 from motor.ball_follower import dogStep
 from server.map_mode import calculate_distance, calculate_bearing
 import random
@@ -250,11 +257,11 @@ def map_control():
         if (is_simulation_mode):
             current_orientation = aux
 
-def stop_motors():
+def stop_motors(immediate=False):
     global running, current_action
     running = False
     current_action = "stop"
-    stop()  # Ensure motors are stopped when exiting
+    stop(immediate=immediate)  # Ensure motors are stopped when exiting
 
 def stop_aux():
     global aux_running
@@ -272,7 +279,8 @@ def get_current_status():
             "longitude": target_coords["longitude"]
         },
         "bomb_mode": bomb_mode,  # Agregar el estado de las bombas
-        "target_orientation": target_orientation
+        "target_orientation": target_orientation,
+        "motors": get_motor_state(),
     }
 
 # Example usage in your FastAPI endpoint
@@ -420,7 +428,7 @@ def shutdown_event():
     is_shutting_down = True
     if trajectory_logger is not None:
         trajectory_logger.stop()
-    stop_motors()
+    stop_motors(immediate=True)
     close_gps_serial()
     if camera is not None:
         try:
@@ -530,6 +538,34 @@ async def websocket_kamavinga(websocket: WebSocket):
         print("Cliente desconectado del WebSocket /socket-camera")
     except Exception as e:
         print(f"Error en WebSocket /socket-camera: {e}")                
+
+
+@app.websocket("/socket-motors")
+async def websocket_motors(websocket: WebSocket):
+    await websocket.accept()
+    print("Cliente conectado al WebSocket /socket-motors")
+
+    if disable_motors:
+        await websocket.send_json(get_motor_state())
+        try:
+            while not is_shutting_down:
+                await websocket.receive_text()
+        except (WebSocketDisconnect, asyncio.CancelledError):
+            print("Cliente desconectado del WebSocket /socket-motors")
+        return
+
+    last_sent = None
+    try:
+        while not is_shutting_down:
+            state = get_motor_state()
+            if state != last_sent:
+                await websocket.send_json(state)
+                last_sent = state
+            await asyncio.sleep(0.05 if state["ramping"] else 0.15)
+    except (WebSocketDisconnect, asyncio.CancelledError):
+        print("Cliente desconectado del WebSocket /socket-motors")
+    except Exception as e:
+        print(f"Error en WebSocket /socket-motors: {e}")
 
 
 @app.get("/trajectory-log")
