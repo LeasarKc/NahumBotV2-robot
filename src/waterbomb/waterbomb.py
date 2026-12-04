@@ -1,6 +1,6 @@
 import sys
 import threading
-from constants import is_simulation_mode
+from constants import disable_waterbomb, is_simulation_mode
 
 # Configuración de los pines GPIO donde se conectarán las bombas (lógica activa en LOW)
 ESC_PIN1 = 23  # Bomba de llenado
@@ -19,10 +19,13 @@ class _MockDigitalOutput:
         self.value = False
 
 
-if is_simulation_mode:
+if is_simulation_mode or disable_waterbomb:
     pump_fill = _MockDigitalOutput(ESC_PIN1, initial_value=True)
     pump_empty = _MockDigitalOutput(ESC_PIN2, initial_value=True)
-    print("Modo simulación activado: bombas de agua simuladas.")
+    if disable_waterbomb:
+        print("Módulo de bombas de agua desactivado (--no-waterbomb): bombas en modo mock.")
+    else:
+        print("Modo simulación activado: bombas de agua simuladas.")
 else:
     from gpiozero import DigitalOutputDevice
     from gpiozero.pins.lgpio import LGPIOFactory

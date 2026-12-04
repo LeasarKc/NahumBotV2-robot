@@ -1,0 +1,150 @@
+import argparse
+import os
+import sys
+
+SRC_DIR = os.path.dirname(os.path.abspath(__file__))
+
+
+def _configure_pythonpath() -> None:
+    if SRC_DIR not in sys.path:
+        sys.path.insert(0, SRC_DIR)
+
+    existing = os.environ.get("PYTHONPATH", "")
+    parts = [p for p in existing.split(os.pathsep) if p]
+    if SRC_DIR not in parts:
+        os.environ["PYTHONPATH"] = os.pathsep.join([SRC_DIR, *parts])
+
+
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        description="Ejecuta el servidor FastAPI de NahumBotV2 con control modular por flags."
+    )
+    parser.add_argument(
+        "--host",
+        default="0.0.0.0",
+        help="Host donde escucha Uvicorn (por defecto: 0.0.0.0)",
+    )
+    parser.add_argument(
+        "--port",
+        type=int,
+        default=8050,
+        help="Puerto donde escucha Uvicorn (por defecto: 8050)",
+    )
+    parser.add_argument(
+        "--reload",
+        action="store_true",
+        help="Activa recarga automática de Uvicorn (modo desarrollo)",
+    )
+    parser.add_argument(
+        "--simulation",
+        action="store_true",
+        help="Activa el modo simulación completo para todos los módulos",
+    )
+    parser.add_argument(
+        "--no-motors",
+        "--no_motors",
+        dest="no_motors",
+        action="store_true",
+        help="Desactiva el módulo de motores (no inicializa GPIO ni arma los ESC)",
+    )
+    parser.add_argument(
+        "--no-gps",
+        "--no_gps",
+        dest="no_gps",
+        action="store_true",
+        help="Desactiva la lectura serial del módulo GPS",
+    )
+    parser.add_argument(
+        "--no-camera",
+        "--no_camera",
+        dest="no_camera",
+        action="store_true",
+        help="Desactiva la captura de cámara OpenCV",
+    )
+    parser.add_argument(
+        "--no-arduino",
+        "--no_arduino",
+        dest="no_arduino",
+        action="store_true",
+        help="Desactiva la conexión serial con el Arduino de sensores",
+    )
+    parser.add_argument(
+        "--no-waterbomb",
+        "--no_waterbomb",
+        dest="no_waterbomb",
+        action="store_true",
+        help="Desactiva el módulo GPIO de bombas de agua",
+    )
+    parser.add_argument(
+        "--only-gps",
+        "--only_gps",
+        dest="only_gps",
+        action="store_true",
+        help="Atajo para activar solo GPS (equivale a --no-motors --no-camera --no-arduino --no-waterbomb)",
+    )
+    parser.add_argument(
+        "--sim-gps",
+        "--sim_gps",
+        dest="sim_gps",
+        action="store_true",
+        help="Simula coordenadas GPS aunque el resto esté en modo hardware",
+    )
+    parser.add_argument(
+        "--gps-port",
+        "--gps_port",
+        dest="gps_port",
+        default=None,
+        help="Puerto serial del GPS (ej. /dev/ttyACM0, /dev/ttyUSB0 o COM3)",
+    )
+    parser.add_argument(
+        "--gps-baudrate",
+        "--gps_baudrate",
+        dest="gps_baudrate",
+        type=int,
+        default=None,
+        help="Baudrate del GPS (ej. 9600 o 115200)",
+    )
+    return parser.parse_args()
+
+
+def main() -> None:
+    args = parse_args()
+    _configure_pythonpath()
+
+    if args.only_gps:
+        args.no_motors = True
+        args.no_camera = True
+        args.no_arduino = True
+        args.no_waterbomb = True
+
+    if args.simulation:
+        os.environ["SIMULATION_MODE"] = "1"
+    if args.no_motors:
+        os.environ["DISABLE_MOTORS"] = "1"
+    if args.no_gps:
+        os.environ["DISABLE_GPS"] = "1"
+    if args.no_camera:
+        os.environ["DISABLE_CAMERA"] = "1"
+    if args.no_arduino:
+        os.environ["DISABLE_ARDUINO"] = "1"
+    if args.no_waterbomb:
+        os.environ["DISABLE_WATERBOMB"] = "1"
+    if args.sim_gps:
+        os.environ["SIMULATE_GPS"] = "1"
+    if args.gps_port:
+        os.environ["GPS_SERIAL_PORT"] = args.gps_port
+    if args.gps_baudrate is not None:
+        os.environ["GPS_BAUDRATE"] = str(args.gps_baudrate)
+
+    import uvicorn
+
+    uvicorn.run(
+        "server.main:app",
+        host=args.host,
+        port=args.port,
+        reload=args.reload,
+    )
+
+
+if __name__ == "__main__":
+    main()

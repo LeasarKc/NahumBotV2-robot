@@ -10,9 +10,11 @@ import pynmea2
 import serial
 
 try:
-    from constants import is_simulation_mode
+    from constants import disable_gps, is_simulation_mode, simulate_gps
 except ImportError:
+    disable_gps = False
     is_simulation_mode = False
+    simulate_gps = False
 
 DEFAULT_GPS_PORT = os.getenv("GPS_SERIAL_PORT", "/dev/ttyACM0")
 DEFAULT_GPS_BAUDRATE = int(os.getenv("GPS_BAUDRATE", "115200"))
@@ -173,7 +175,10 @@ def _parse_nmea_line(line):
 def read_gps_from_serial(port=None, baudrate=None):
     global _has_valid_fix
 
-    if is_simulation_mode:
+    if disable_gps:
+        return None
+
+    if is_simulation_mode or simulate_gps:
         return _generate_simulated_gps_update()
 
     target_port = port or DEFAULT_GPS_PORT

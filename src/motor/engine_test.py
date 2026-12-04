@@ -1,5 +1,5 @@
 from time import sleep
-from constants import is_simulation_mode
+from constants import disable_motors, is_simulation_mode
 
 #import keyboard
 # TODO: Dividir en funciones para avanzar,
@@ -21,7 +21,7 @@ ENB = 11
 IN3 = 10
 IN4 = 9
 
-if (is_simulation_mode == False):
+if not is_simulation_mode and not disable_motors:
     import RPi.GPIO as GPIO
     # Set up GPIO
     GPIO.setmode(GPIO.BCM)

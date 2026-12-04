@@ -8,7 +8,16 @@ from geojson import Point
 from pydantic import BaseModel
 from gps.arduino_gps import close_gps_serial, read_gps_from_serial
 from camera.main import get_image
-from constants import is_simulation_mode, simulated_base64_image
+from constants import (
+    disable_arduino,
+    disable_camera,
+    disable_gps,
+    disable_motors,
+    disable_waterbomb,
+    is_simulation_mode,
+    simulate_gps,
+    simulated_base64_image,
+)
 from motor.brushless_movement import backward, forward, turn_left, turn_right, stop
 from motor.ball_follower import dogStep
 from server.map_mode import calculate_distance, calculate_bearing
@@ -19,9 +28,24 @@ from arduino.main import ArduinoSensorInterface
 from waterbomb.waterbomb import bomb_mode_empty, bomb_mode_fill, bomb_mode_none
 
 app = FastAPI()
-camera = cv2.VideoCapture(0)
+
+if disable_camera:
+    camera = None
+    print("Módulo de cámara desactivado (--no-camera).")
+else:
+    camera = cv2.VideoCapture(0)
 
 arduino = ArduinoSensorInterface()
+
+print(
+    "Estado de módulos -> "
+    f"simulación={'ON' if is_simulation_mode else 'OFF'} | "
+    f"motors={'OFF' if disable_motors else 'ON'} | "
+    f"gps={'OFF' if disable_gps else ('SIM' if (is_simulation_mode or simulate_gps) else 'ON')} | "
+    f"camera={'OFF' if disable_camera else 'ON'} | "
+    f"arduino={'OFF' if disable_arduino else 'ON'} | "
+    f"waterbomb={'OFF' if disable_waterbomb else 'ON'}"
+)
 
 
 class Command(BaseModel):
@@ -41,7 +65,17 @@ class CommandChangeTarget(BaseModel):
 
 @app.get("/")
 def read_root():
-    return {"Hello": "World"}
+    return {
+        "Hello": "World",
+        "simulation_mode": is_simulation_mode,
+        "modules": {
+            "motors": not disable_motors,
+            "gps": not disable_gps,
+            "camera": not disable_camera,
+            "arduino": not disable_arduino,
+            "waterbomb": not disable_waterbomb,
+        },
+    }
 
 import threading
 import time
@@ -89,6 +123,11 @@ def _apply_control_action(action, speed):
 
 def dog_control(camera):
     global running
+    if camera is None or disable_camera:
+        print("Modo dog cancelado: cámara desactivada (--no-camera).")
+        stop_motors()
+        return
+
     running = True
 
     print("running dog_control")
@@ -354,6 +393,12 @@ async def control_robot(command: Command):
 def shutdown_event():
     stop_motors()
     close_gps_serial()
+    if camera is not None:
+        try:
+            camera.release()
+        except Exception:
+            pass
+    arduino.close()
 
 @app.websocket('/current-location')
 async def current_location(websocket: WebSocket):
@@ -361,6 +406,15 @@ async def current_location(websocket: WebSocket):
     global current_orientation
     await websocket.accept()
     print("Cliente conectado al WebSocket /current-location")
+
+    if disable_gps:
+        print("Módulo GPS desactivado (--no-gps): no se enviarán coordenadas.")
+        try:
+            while True:
+                await websocket.receive_text()
+        except WebSocketDisconnect:
+            print("Cliente desconectado del WebSocket /current-location")
+        return
 
     try:
         while True:
@@ -404,7 +458,16 @@ async def current_location(websocket: WebSocket):
 async def websocket_kamavinga(websocket: WebSocket):
     global camera
     await websocket.accept()
-    
+
+    if disable_camera or camera is None:
+        print("Módulo de cámara desactivado (--no-camera): no se enviarán frames.")
+        try:
+            while True:
+                await websocket.receive_text()
+        except WebSocketDisconnect:
+            print("Cliente desconectado del WebSocket /socket-camera")
+        return
+
     width, height = 640, 500
 
     try:
@@ -412,12 +475,19 @@ async def websocket_kamavinga(websocket: WebSocket):
             image = get_image(camera)
             await websocket.send_text(image)
             await asyncio.sleep(0.05)  # Controla la tasa de envío
+    except WebSocketDisconnect:
+        print("Cliente desconectado del WebSocket /socket-camera")
     except Exception as e:
         print(f"Error: {e}")                
 
 
 @app.get("/sensors")
 async def get_sensor_data():
+    if disable_arduino:
+        raise HTTPException(
+            status_code=503,
+            detail="Módulo de sensores Arduino desactivado (--no-arduino)",
+        )
     """
     Endpoint para obtener datos de un sensor específico.
     

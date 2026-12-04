@@ -1,7 +1,7 @@
 import atexit
 import os
 from time import sleep
-from constants import is_simulation_mode
+from constants import disable_motors, is_simulation_mode
 
 # Pines GPIO (numeración BCM) para los ESC bidireccionales
 ESC_PIN1 = 18  # Motor izquierdo (Pin físico 12)
@@ -55,10 +55,13 @@ class _LGPIOESC:
 _lgpio_handle = None
 _lgpio_mod = None
 
-if is_simulation_mode:
+if is_simulation_mode or disable_motors:
     esc1 = _MockESC(ESC_PIN1)
     esc2 = _MockESC(ESC_PIN2)
-    print("Modo simulación activado: ESC brushless simulados (no se inicializan pines GPIO).")
+    if disable_motors:
+        print("Módulo de motores desactivado (--no-motors): ESCs en modo mock (no se inicializan pines GPIO).")
+    else:
+        print("Modo simulación activado: ESC brushless simulados (no se inicializan pines GPIO).")
 else:
     import lgpio as _lgpio
 

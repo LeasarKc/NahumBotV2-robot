@@ -1,7 +1,7 @@
 import serial
 import time
 import sys
-from constants import is_simulation_mode
+from constants import disable_arduino, is_simulation_mode
 import random
 import json
 
@@ -16,7 +16,9 @@ class ArduinoSensorInterface:
             timeout (int): Tiempo de espera en segundos para la respuesta
         """
         self.serial_conn = None
-        if (is_simulation_mode):
+        if disable_arduino:
+            print("Módulo de sensores Arduino desactivado (--no-arduino).")
+        elif is_simulation_mode:
             print("Modo simulacion")
         else:
             try:
@@ -47,6 +49,10 @@ class ArduinoSensorInterface:
         Returns:
             dict: Diccionario con los valores de los sensores solicitados
         """
+
+        if disable_arduino:
+            print("Módulo de sensores Arduino desactivado (--no-arduino).")
+            return None
 
         if (is_simulation_mode):
             if sensor_type == 'bombaestado':
@@ -114,7 +120,7 @@ class ArduinoSensorInterface:
             
     def close(self):
         """Cierra la conexión serial"""
-        if hasattr(self, 'serial_conn') and self.serial_conn.is_open:
+        if self.serial_conn and self.serial_conn.is_open:
             self.serial_conn.close()
             print("Conexión con Arduino cerrada")
 
