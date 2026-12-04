@@ -90,11 +90,34 @@ def parse_args() -> argparse.Namespace:
         help="Simula coordenadas GPS aunque el resto esté en modo hardware",
     )
     parser.add_argument(
+        "--gps-source",
+        "--gps_source",
+        dest="gps_source",
+        choices=["auto", "gpsd", "serial"],
+        default=None,
+        help="Fuente del GPS: auto (intenta gpsd y si no serial), gpsd o serial (por defecto: auto)",
+    )
+    parser.add_argument(
+        "--gpsd-host",
+        "--gpsd_host",
+        dest="gpsd_host",
+        default=None,
+        help="Host de gpsd (por defecto: 127.0.0.1)",
+    )
+    parser.add_argument(
+        "--gpsd-port",
+        "--gpsd_port",
+        dest="gpsd_port",
+        type=int,
+        default=None,
+        help="Puerto TCP de gpsd (por defecto: 2947)",
+    )
+    parser.add_argument(
         "--gps-port",
         "--gps_port",
         dest="gps_port",
         default=None,
-        help="Puerto serial del GPS (ej. /dev/ttyACM0, /dev/ttyUSB0 o COM3)",
+        help="Puerto serial del GPS (ej. /dev/ttyACM0, /dev/serial0 o COM3)",
     )
     parser.add_argument(
         "--gps-baudrate",
@@ -131,6 +154,12 @@ def main() -> None:
         os.environ["DISABLE_WATERBOMB"] = "1"
     if args.sim_gps:
         os.environ["SIMULATE_GPS"] = "1"
+    if args.gps_source:
+        os.environ["GPS_SOURCE"] = args.gps_source
+    if args.gpsd_host:
+        os.environ["GPSD_HOST"] = args.gpsd_host
+    if args.gpsd_port is not None:
+        os.environ["GPSD_PORT"] = str(args.gpsd_port)
     if args.gps_port:
         os.environ["GPS_SERIAL_PORT"] = args.gps_port
     if args.gps_baudrate is not None:

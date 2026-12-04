@@ -3,6 +3,7 @@ import math
 import os
 import random
 import re
+import socket
 import threading
 import time
 
@@ -16,6 +17,9 @@ except ImportError:
     is_simulation_mode = False
     simulate_gps = False
 
+DEFAULT_GPS_SOURCE = os.getenv("GPS_SOURCE", "auto").strip().lower()  # auto | gpsd | serial
+DEFAULT_GPSD_HOST = os.getenv("GPSD_HOST", "127.0.0.1")
+DEFAULT_GPSD_PORT = int(os.getenv("GPSD_PORT", "2947"))
 DEFAULT_GPS_PORT = os.getenv("GPS_SERIAL_PORT", "/dev/ttyACM0")
 DEFAULT_GPS_BAUDRATE = int(os.getenv("GPS_BAUDRATE", "115200"))
 
@@ -31,6 +35,22 @@ _has_valid_fix = False
 _serial_conn = None
 _serial_config = (None, None)
 _serial_lock = threading.Lock()
+
+_gpsd_sock = None
+_gpsd_buffer = ""
+_gpsd_lock = threading.Lock()
+_gpsd_connected_logged = False
+_last_error_log_time = 0.0
+_last_error_message = ""
+
+
+def _log_throttled(message: str, interval_seconds: float = 10.0) -> None:
+    global _last_error_log_time, _last_error_message
+    now = time.monotonic()
+    if message != _last_error_message or (now - _last_error_log_time) >= interval_seconds:
+        print(message)
+        _last_error_message = message
+        _last_error_log_time = now
 
 
 def _is_valid_coords(lat, lng):
@@ -95,6 +115,119 @@ def _generate_simulated_gps_update():
     return dict(last_known_location)
 
 
+def _close_gpsd_unlocked():
+    global _gpsd_sock, _gpsd_buffer, _gpsd_connected_logged
+    if _gpsd_sock is not None:
+        try:
+            _gpsd_sock.close()
+        except Exception:
+            pass
+        finally:
+            _gpsd_sock = None
+            _gpsd_buffer = ""
+            _gpsd_connected_logged = False
+
+
+def close_gpsd_connection():
+    """Cierra la conexión TCP con gpsd de forma segura."""
+    with _gpsd_lock:
+        _close_gpsd_unlocked()
+
+
+def _process_gpsd_line(line: str) -> bool:
+    global _has_valid_fix
+    try:
+        data = json.loads(line)
+    except json.JSONDecodeError:
+        return False
+
+    if data.get("class") != "TPV":
+        return False
+
+    mode = int(data.get("mode", 0) or 0)
+    lat = data.get("lat")
+    lon = data.get("lon")
+    if mode < 2 or not _is_valid_coords(lat, lon):
+        _log_throttled(f"gpsd conectado, esperando fix satelital (mode={mode})...")
+        return False
+
+    last_known_location["lat"] = float(lat)
+    last_known_location["lng"] = float(lon)
+
+    if data.get("speed") is not None:
+        try:
+            last_known_location["speed"] = max(0.0, float(data["speed"]))
+        except (TypeError, ValueError):
+            pass
+
+    if data.get("track") is not None:
+        try:
+            last_known_location["orientation"] = float(data["track"]) % 360.0
+        except (TypeError, ValueError):
+            pass
+
+    _has_valid_fix = True
+    return True
+
+
+def read_gps_from_gpsd(host=None, port=None):
+    """Lee coordenadas desde el daemon gpsd (TCP JSON, mismo que usa cgps)."""
+    global _gpsd_sock, _gpsd_buffer, _gpsd_connected_logged
+
+    target_host = host or os.getenv("GPSD_HOST", DEFAULT_GPSD_HOST)
+    target_port = int(port or os.getenv("GPSD_PORT", str(DEFAULT_GPSD_PORT)))
+
+    with _gpsd_lock:
+        try:
+            if _gpsd_sock is None:
+                sock = socket.create_connection((target_host, target_port), timeout=1.5)
+                sock.sendall(b'?WATCH={"enable":true,"json":true}\n')
+                sock.settimeout(0.25)
+                _gpsd_sock = sock
+                _gpsd_buffer = ""
+                if not _gpsd_connected_logged:
+                    print(f"GPS conectado vía gpsd ({target_host}:{target_port})")
+                    _gpsd_connected_logged = True
+
+            got_tpv = False
+            deadline = time.monotonic() + 1.2
+
+            while time.monotonic() < deadline:
+                try:
+                    chunk = _gpsd_sock.recv(4096)
+                    if not chunk:
+                        _close_gpsd_unlocked()
+                        break
+
+                    _gpsd_buffer += chunk.decode("utf-8", errors="replace")
+                    if len(_gpsd_buffer) > 65536:
+                        _gpsd_buffer = _gpsd_buffer[-16384:]
+
+                    while "\n" in _gpsd_buffer:
+                        line, _gpsd_buffer = _gpsd_buffer.split("\n", 1)
+                        line = line.strip()
+                        if line and _process_gpsd_line(line):
+                            got_tpv = True
+
+                    if got_tpv:
+                        break
+                except socket.timeout:
+                    if got_tpv:
+                        break
+                    continue
+
+            if got_tpv:
+                return dict(last_known_location)
+
+            if _has_valid_fix:
+                return dict(last_known_location)
+
+            return None
+        except OSError as e:
+            _close_gpsd_unlocked()
+            raise e
+
+
 def _get_serial_connection(port, baudrate):
     global _serial_conn, _serial_config
 
@@ -105,14 +238,13 @@ def _get_serial_connection(port, baudrate):
     ):
         return _serial_conn
 
-    close_gps_serial()
+    _close_serial_unlocked()
     _serial_conn = serial.Serial(port, baudrate, timeout=0.5)
     _serial_config = (port, baudrate)
     return _serial_conn
 
 
-def close_gps_serial():
-    """Cierra la conexión serial del GPS de forma segura."""
+def _close_serial_unlocked():
     global _serial_conn, _serial_config
     if _serial_conn is not None:
         try:
@@ -123,6 +255,13 @@ def close_gps_serial():
         finally:
             _serial_conn = None
             _serial_config = (None, None)
+
+
+def close_gps_serial():
+    """Cierra la conexión serial y/o gpsd del GPS de forma segura."""
+    with _serial_lock:
+        _close_serial_unlocked()
+    close_gpsd_connection()
 
 
 def _parse_nmea_line(line):
@@ -172,17 +311,11 @@ def _parse_nmea_line(line):
         return lat, lng, None, None
 
 
-def read_gps_from_serial(port=None, baudrate=None):
+def _read_gps_direct_serial(port=None, baudrate=None):
     global _has_valid_fix
 
-    if disable_gps:
-        return None
-
-    if is_simulation_mode or simulate_gps:
-        return _generate_simulated_gps_update()
-
-    target_port = port or DEFAULT_GPS_PORT
-    target_baudrate = baudrate or DEFAULT_GPS_BAUDRATE
+    target_port = port or os.getenv("GPS_SERIAL_PORT", DEFAULT_GPS_PORT)
+    target_baudrate = int(baudrate or os.getenv("GPS_BAUDRATE", str(DEFAULT_GPS_BAUDRATE)))
 
     with _serial_lock:
         try:
@@ -231,12 +364,36 @@ def read_gps_from_serial(port=None, baudrate=None):
 
             return None
         except serial.SerialException as e:
-            print(f"No se pudo leer el puerto serial GPS ({target_port}): {e}")
-            close_gps_serial()
+            _log_throttled(f"No se pudo leer el puerto serial GPS ({target_port}): {e}")
+            _close_serial_unlocked()
             return None
         except Exception as e:
-            print(f"Error al leer datos GPS: {e}")
+            _log_throttled(f"Error al leer datos GPS serial: {e}")
             return None
+
+
+def read_gps_from_serial(port=None, baudrate=None):
+    if disable_gps:
+        return None
+
+    if is_simulation_mode or simulate_gps:
+        return _generate_simulated_gps_update()
+
+    source = os.getenv("GPS_SOURCE", DEFAULT_GPS_SOURCE).strip().lower()
+
+    if source in ("auto", "gpsd"):
+        try:
+            return read_gps_from_gpsd()
+        except OSError as e:
+            if source == "gpsd":
+                _log_throttled(f"No se pudo conectar a gpsd: {e}")
+                return None
+            # En modo 'auto', si gpsd no está corriendo, intentamos lectura serial directa
+            _log_throttled(
+                f"gpsd no disponible ({e}), intentando puerto serial directo..."
+            )
+
+    return _read_gps_direct_serial(port=port, baudrate=baudrate)
 
 
 if __name__ == "__main__":

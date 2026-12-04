@@ -84,6 +84,7 @@ import math
 # Global variable to control the motor state
 
 running = False
+is_shutting_down = False
 current_action = "stop"
 motor_lock = threading.Lock()
 motor_thread = None
@@ -391,6 +392,8 @@ async def control_robot(command: Command):
 
 @app.on_event("shutdown")
 def shutdown_event():
+    global is_shutting_down
+    is_shutting_down = True
     stop_motors()
     close_gps_serial()
     if camera is not None:
@@ -410,17 +413,19 @@ async def current_location(websocket: WebSocket):
     if disable_gps:
         print("Módulo GPS desactivado (--no-gps): no se enviarán coordenadas.")
         try:
-            while True:
+            while not is_shutting_down:
                 await websocket.receive_text()
-        except WebSocketDisconnect:
+        except (WebSocketDisconnect, asyncio.CancelledError):
             print("Cliente desconectado del WebSocket /current-location")
         return
 
+    waiting_for_fix_logged = False
     try:
-        while True:
+        while not is_shutting_down:
             try:
                 gps_location = await asyncio.to_thread(read_gps_from_serial)
                 if gps_location is not None:
+                    waiting_for_fix_logged = False
                     lat = float(gps_location['lat'])
                     lng = float(gps_location['lng'])
                     speed = float(gps_location.get('speed', 0.0) or 0.0)
@@ -440,16 +445,17 @@ async def current_location(websocket: WebSocket):
                         "orientation": current_orientation,
                         "speed": speed,
                     })
-                else:
-                    print("GPS no devolvió datos válidos, omitiendo esta iteración.")
+                elif not waiting_for_fix_logged:
+                    print("GPS sin fix válido todavía, esperando datos...")
+                    waiting_for_fix_logged = True
 
-            except WebSocketDisconnect:
+            except (WebSocketDisconnect, asyncio.CancelledError):
                 raise
             except Exception as e:
                 print(f"Error inesperado en WebSocket /current-location: {e}")
 
             await asyncio.sleep(1)  # Pequeña pausa antes de repetir el bucle
-    except WebSocketDisconnect:
+    except (WebSocketDisconnect, asyncio.CancelledError):
         print("Cliente desconectado del WebSocket /current-location")
 
 
@@ -462,20 +468,20 @@ async def websocket_kamavinga(websocket: WebSocket):
     if disable_camera or camera is None:
         print("Módulo de cámara desactivado (--no-camera): no se enviarán frames.")
         try:
-            while True:
+            while not is_shutting_down:
                 await websocket.receive_text()
-        except WebSocketDisconnect:
+        except (WebSocketDisconnect, asyncio.CancelledError):
             print("Cliente desconectado del WebSocket /socket-camera")
         return
 
     width, height = 640, 500
 
     try:
-        while True:
+        while not is_shutting_down:
             image = get_image(camera)
             await websocket.send_text(image)
             await asyncio.sleep(0.05)  # Controla la tasa de envío
-    except WebSocketDisconnect:
+    except (WebSocketDisconnect, asyncio.CancelledError):
         print("Cliente desconectado del WebSocket /socket-camera")
     except Exception as e:
         print(f"Error: {e}")                
