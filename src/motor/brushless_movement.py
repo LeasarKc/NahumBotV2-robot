@@ -53,11 +53,16 @@ class _SysfsHardwarePWMESC:
         if not os.path.exists(self._pwm_path):
             with open(os.path.join(chip_path, "export"), "w", encoding="utf-8") as f:
                 f.write(str(channel))
-            # Esperar a que udev/sysfs cree los archivos del canal
-            for _ in range(20):
-                if os.path.exists(os.path.join(self._pwm_path, "period")):
-                    break
-                sleep(0.02)
+
+        # Esperar a que sysfs cree los archivos Y udev aplique permisos de escritura al grupo gpio
+        required_files = [
+            os.path.join(self._pwm_path, name)
+            for name in ("enable", "period", "duty_cycle")
+        ]
+        for _ in range(40):
+            if all(os.path.exists(p) and os.access(p, os.W_OK) for p in required_files):
+                break
+            sleep(0.05)
 
         self._write("enable", "0")
         self._write("period", str(FRAME_PERIOD_NS))
