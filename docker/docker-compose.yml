@@ -1,0 +1,20 @@
+services:
+  nahumbot_ros2:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+    image: nahumbot-ros2:lyrical
+    container_name: nahumbot_ros2
+    network_mode: host
+    privileged: true
+    stdin_open: true
+    tty: true
+    environment:
+      - ROS_DOMAIN_ID=42
+      - PYTHONUNBUFFERED=1
+    volumes:
+      - ..:/workspace
+      - /dev:/dev
+      - /sys/class/pwm:/sys/class/pwm
+    working_dir: /workspace/ros2_ws
+    command: bash

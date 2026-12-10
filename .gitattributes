@@ -1,0 +1,18 @@
+# Forzar finales de línea LF para compatibilidad con Linux / Docker / ROS 2
+* text=auto eol=lf
+
+*.py text eol=lf
+*.sh text eol=lf
+*.yaml text eol=lf
+*.yml text eol=lf
+*.xml text eol=lf
+*.xacro text eol=lf
+*.urdf text eol=lf
+*.msg text eol=lf
+*.srv text eol=lf
+*.action text eol=lf
+*.txt text eol=lf
+*.md text eol=lf
+Dockerfile* text eol=lf
+docker-compose* text eol=lf
+CMakeLists.txt text eol=lf

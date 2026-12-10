@@ -9,23 +9,24 @@
 **Objetivo:** Tener el contenedor ROS 2 configurado con acceso al hardware de la Pi 5 y el workspace base creado en el repositorio.
 
 - [x] Instalar Docker y ROS 2 en la Raspberry Pi 5.
-- [ ] Confirmar versión exacta de ROS 2 usada en el contenedor (ej. `jazzy` o `humble`) y anotarla en la tabla de decisiones al final de este documento.
-- [ ] Crear `docker/` (o actualizar el `Dockerfile` y `docker-compose.yml` en el repo) con:
-  - [ ] `--network=host` (para DDS / comunicación ROS 2 y acceso a `gpsd` en `127.0.0.1:2947`).
-  - [ ] Mapeo de dispositivos y volúmenes: `/sys/class/pwm`, `/dev/gpiochip*`, `/dev/video*`, `/dev/ttyACM*`, `/dev/serial0` (según hardware conectado).
-  - [ ] Instalación de paquetes ROS 2 base: `twist-mux`, `robot-state-publisher`, `xacro`, `cv-bridge`, `image-transport`, `compressed-image-transport`.
-  - [ ] Dependencias Python necesarias (`pynmea2`, `pyserial`, `fastapi`, `uvicorn`, `lgpio`, `opencv-python`).
-- [ ] Crear el workspace `ros2_ws/src/` dentro del repositorio con la estructura de paquetes definida en `02-ARQUITECTURA-Y-CONTRATOS.md`:
-  - [ ] `nahumbot_interfaces` (CMake / `ament_cmake` para `.msg`, `.srv`, `.action`).
-  - [ ] `nahumbot_description` (URDF/xacro + TF estáticas).
-  - [ ] `nahumbot_propulsion` (`ament_python`).
-  - [ ] `nahumbot_vision` (`ament_python`).
-  - [ ] `nahumbot_localization` (`ament_python`).
-  - [ ] `nahumbot_collector` (`ament_python`).
-  - [ ] `nahumbot_mission` (`ament_python`).
-  - [ ] `nahumbot_bridge` (`ament_python`).
-  - [ ] `nahumbot_bringup` (`ament_python` o `ament_cmake` con `.launch.py` y YAMLs).
-- [ ] Verificar en la Raspberry Pi 5 que `colcon build` compila limpio dentro del contenedor Docker.
+- [x] Confirmar versión exacta de ROS 2 usada en el contenedor: **`ros:lyrical-ros-core` (ROS 2 Lyrical)**.
+- [x] Agregar `.gitattributes` en la raíz del repo forzando finales de línea `LF` para scripts, YAML, XML, interfaces ROS y Python.
+- [x] Crear `docker/` (`Dockerfile`, `docker-compose.yml`, `entrypoint.sh`) con:
+  - [x] `network_mode: host` (para DDS / comunicación ROS 2 con posible Jetson Nano embarcada y acceso a `gpsd` en `127.0.0.1:2947`).
+  - [x] Mapeo de dispositivos y volúmenes: `/sys/class/pwm`, `/dev` (incluye `gpiochip*`, `i2c-1`, `video*`, `ttyACM*`, `serial0`).
+  - [x] Paquetes ROS 2 base: `twist-mux`, `robot-state-publisher`, `xacro`, `cv-bridge`, `image-transport`, `compressed-image-transport`, `tf2-ros`, `tf2-tools`, `rosidl-default-*`.
+  - [x] Dependencias Python necesarias (`pynmea2`, `pyserial`, `smbus2`, `fastapi`, `uvicorn`, `lgpio`, `opencv-python`).
+- [x] Crear el workspace `ros2_ws/src/` dentro del repositorio con los paquetes definidos en `02-ARQUITECTURA-Y-CONTRATOS.md`:
+  - [x] `nahumbot_interfaces` (`ament_cmake` para `.msg`, `.srv`, `.action`).
+  - [x] `nahumbot_description` (URDF/xacro + TF estáticas).
+  - [x] `nahumbot_propulsion` (`ament_python`).
+  - [x] `nahumbot_vision` (`ament_python`).
+  - [x] `nahumbot_localization` (`ament_python`).
+  - [x] `nahumbot_collector` (`ament_python`).
+  - [x] `nahumbot_mission` (`ament_python`).
+  - [x] `nahumbot_bridge` (`ament_python`).
+  - [x] `nahumbot_bringup` (`ament_python` con `.launch.py` y YAMLs).
+- [ ] Verificar en la Raspberry Pi 5 que `docker compose build` y `colcon build` compilan limpio dentro del contenedor Docker.
 
 **Criterio de salida Fase 0:** `colcon build` y `source install/setup.bash` funcionan sin errores dentro del contenedor en la Pi 5.
 
@@ -40,7 +41,7 @@
 - [ ] Compilar `nahumbot_interfaces` y verificar con `ros2 interface show`.
 
 ### 1.2 Nodo de propulsión (`nahumbot_propulsion`)
-- [ ] Adaptar la lógica de `src/motor/brushless_movement.py` a un módulo reutilizable sin efectos secundarios al importar (sin armar ESC automáticamente en `import`).
+- [ ] Adaptar `src/motor/brushless_movement.py` a una clase driver reutilizable (`BrushlessController`) sin efectos secundarios al importar (sin armar ESC automáticamente en `import`).
 - [ ] Crear `propulsion_node`:
   - [ ] Parámetros ROS: `use_sim` (bool), `max_speed_pct`, `watchdog_timeout_s` (default `0.75`), `arming_seconds` (`2.0`), `reverse_neutral_pause_s` (`0.08`), `invert_left`, `invert_right`.
   - [ ] Suscriptor a `/cmd_vel` (`geometry_msgs/Twist`): convertir `(linear.x, angular.z)` a mezcla diferencial en pulsos `1000..2000 µs`.
@@ -52,7 +53,7 @@
 - [ ] Configurar `twist_mux` (`config/twist_mux.yaml`) con prioridades: `estop` > `manual` (`/cmd_vel_manual`) > `vision` (`/cmd_vel_vision`) > `nav` (`/cmd_vel_nav`).
 
 ### 1.3 Puente Web (`nahumbot_bridge`)
-- [ ] Crear `web_bridge_node` (FastAPI + `rclpy` en hilos/executor separado) exponiendo los endpoints actuales de control manual:
+- [ ] Crear `web_bridge_node` (FastAPI + `rclpy`) exponiendo los endpoints actuales de control manual:
   - [ ] `POST /control-robot` → publica en `/cmd_vel_manual` (con timer de refresco mientras la acción esté activa, respetando el watchdog).
   - [ ] `PUT /change-speed` → ajusta escala de velocidad manual.
   - [ ] `GET /current-status` → lee estado actual de los tópicos ROS 2.
@@ -64,12 +65,12 @@
 
 ---
 
-## Fase 2 — Sensores Base: Cámara, GPS y Descripción TF2
+## Fase 2 — Sensores Base: Cámara, GPS + IMU (BerryGPS-IMU) y TF2
 
-**Objetivo:** Migrar cámara y GPS a nodos ROS 2 independientes y alimentar la interfaz actual + herramientas ROS 2 (RViz2/Foxglove).
+**Objetivo:** Migrar cámara, GPS e IMU/brújula (BerryGPS-IMU) a nodos ROS 2 independientes y alimentar la interfaz actual + herramientas ROS 2 (RViz2/Foxglove).
 
 ### 2.1 Descripción del USV (`nahumbot_description`)
-- [ ] Crear URDF/xacro básico del USV con frames: `base_link`, `gps_link`, `camera_link` (y placeholders para `imu_link`, `lidar_link`).
+- [ ] Crear URDF/xacro básico del USV con frames: `base_link`, `gps_link`, `imu_link`, `camera_link` (y placeholders opcionales para `lidar_link`, `depth_link`).
 - [ ] Agregar `robot_state_publisher` al launch file.
 
 ### 2.2 Nodo de Cámara (`nahumbot_vision`)
@@ -77,87 +78,83 @@
 - [ ] Publicar `/camera/image_raw` (`sensor_msgs/Image`) y `/camera/image_raw/compressed` (`sensor_msgs/CompressedImage`).
 - [ ] Conectar `web_bridge_node` (`/socket-camera`) como suscriptor de `/camera/image_raw/compressed` (evitando recodificar JPEG).
 
-### 2.3 Nodo de GPS y Logger (`nahumbot_localization`)
-- [ ] Crear `gps_node` reutilizando `src/gps/arduino_gps.py` (`gpsd` / serial NMEA / simulación por parámetros ROS).
-- [ ] Publicar:
-  - [ ] `/gps/fix` (`sensor_msgs/NavSatFix`) con matriz de covarianza basada en `epx`/`epy`/`error_m`.
-  - [ ] `/gps/vel` (`geometry_msgs/TwistStamped`) con velocidad y rumbo.
-  - [ ] `/gps/status` (opcional/diagnóstico con `hdop`, `sats_used`, `fix_mode`, `error_m`).
-- [ ] Crear `trajectory_logger_node` suscribiéndose a `/gps/fix` para mantener compatibilidad con `trayectoria.csv` y endpoints `/trajectory-log` y `/trajectory-log/download`.
-- [ ] Conectar `web_bridge_node` (`/current-location`) como suscriptor de `/gps/fix` y `/gps/vel`.
+### 2.3 Nodos de GPS, IMU/Brújula y Logger (`nahumbot_localization`)
+- [ ] Crear `gps_node` reutilizando `src/gps/arduino_gps.py` (`gpsd` / serial NMEA / simulación por parámetros ROS) publicando `/gps/fix` (`NavSatFix`) y `/gps/vel` (`TwistStamped`).
+- [ ] Identificar versión/chips exactos del **OzzMaker BerryGPS-IMU** en la Pi (`i2cdetect -y 1`, ej. LSM6DSL + LIS3MDL o LSM9DS1) y crear `imu_node` publicando `/imu/data` (`sensor_msgs/Imu`) y `/imu/mag` (`sensor_msgs/MagneticField`) con calibración básica de brújula.
+- [ ] Crear `trajectory_logger_node` suscribiéndose a `/gps/fix` para mantener compatibilidad con `trayectoria.csv` y `/trajectory-log`.
+- [ ] Conectar `web_bridge_node` (`/current-location`) como suscriptor de `/gps/fix`, `/gps/vel` y orientación real de `/imu/data`.
 
 ### 2.4 Verificación Fase 2
-- [ ] Verificar stream de cámara y GPS simultáneamente en la interfaz web y con `ros2 topic hz`.
+- [ ] Verificar stream de cámara, GPS y orientación real de brújula en la interfaz web y con `ros2 topic hz`.
 - [ ] Verificar árbol TF con `ros2 run tf2_tools view_frames`.
 
 ---
 
-## Fase 3 — Visión de Basura y Sistema de Recolección
+## Fase 3 — Visión de Botellas/Basura y Sistema de Recolección (Compuerta con Servos)
 
-**Objetivo:** Desacoplar la detección visual del control de motores e implementar la interfaz del sistema de recolección.
+**Objetivo:** Desacoplar la detección visual del control de motores e implementar el nodo de recolección con interfaz abstracta (compuerta con servos por defecto).
 
 ### 3.1 Interfaces de Visión y Recolección (`nahumbot_interfaces`)
 - [ ] Definir `msg/TrashDetection.msg` (clase, confianza, `cx_norm`, `cy_norm`, ancho/alto normalizados, distancia estimada, ángulo horizontal estimado).
 - [ ] Definir `msg/TrashDetectionArray.msg` (header + lista de `TrashDetection`).
-- [ ] Definir `msg/CollectorStatus.msg` (estado, activo, nivel/cesta llena, falla).
-- [ ] Definir `action/CollectTrash.action` (goal: timeout/modo; feedback: fase y progreso; result: éxito y mensaje).
+- [ ] Definir `msg/CollectorStatus.msg` (estado de compuerta, activo, falla, y campo opcional `capture_confirmed` para futuro sensor de cesta).
+- [ ] Definir `action/CollectTrash.action` (goal: timeout/modo; feedback: fase y progreso; result: éxito, `capture_confirmed` y mensaje).
 
 ### 3.2 Percepción y Control Visual (`nahumbot_vision`)
-- [ ] Crear `trash_detector_node`:
-  - [ ] Suscribe a `/camera/image_raw` (o `compressed`).
-  - [ ] Publica `/vision/detections` (`TrashDetectionArray`) y `/vision/debug_image` (opcional por parámetro).
-  - [ ] **Paso 3.2a:** Implementar backend HSV (migrando `src/motor/ball_follower.py`) para validar el pipeline completo.
-  - [ ] **Paso 3.2b:** Implementar backend ML para plástico flotante (YOLO ONNX/NCNN optimizado para Raspberry Pi 5).
+- [ ] Crear `trash_detector_node` compatible tanto con **Pi 5 + AI HAT** (local) como con **Jetson Nano embarcada** (nodo remoto en mismo `ROS_DOMAIN_ID`):
+  - [ ] Suscribe a `/camera/image_raw` y publica `/vision/detections` (`TrashDetectionArray`) y `/vision/debug_image` (opcional).
+  - [ ] **Paso 3.2a:** Backend HSV inicial (migrando `src/motor/ball_follower.py`) para validar el pipeline completo.
+  - [ ] **Paso 3.2b:** Backend ML para botellas/plástico flotante (YOLO optimizado para AI HAT Hailo o Jetson Nano TensorRT/ONNX).
 - [ ] Crear `visual_servoing_node`:
-  - [ ] Suscribe a `/vision/detections`.
-  - [ ] Controlador proporcional (P/PD) sobre error horizontal (`cx_norm`) y distancia estimada.
-  - [ ] Publica `/cmd_vel_vision` solo cuando está habilitado por el coordinador.
+  - [ ] Suscribe a `/vision/detections` y publica `/cmd_vel_vision` con control proporcional (P/PD) sobre error horizontal y distancia estimada cuando está habilitado por la misión.
 
 ### 3.3 Sistema de Recolección (`nahumbot_collector`)
-- [ ] Definir el hardware definitivo del mecanismo de recolección (banda transportadora, compuerta/red, brazo, etc.) y su pinout/interfaz.
+- [ ] Definir pines PWM y ángulos de apertura/cierre de los servos de la compuerta (o controlador PCA9685 / GPIO).
 - [ ] Crear `collector_node`:
-  - [ ] Action Server `/collector/collect` (`CollectTrash.action`).
-  - [ ] Servicio `/collector/set_manual` para pruebas directas desde interfaz.
-  - [ ] Publicador `/collector/status`.
-  - [ ] Soporte `use_sim:=true` para probar toda la misión antes de montar el hardware final.
-- [ ] *(Opcional / Legado)* Si aún se requiere medir calidad de agua, migrar `src/arduino/main.py` y `src/waterbomb/waterbomb.py` a un paquete/nodo opcional `water_quality_node`.
+  - [ ] Action Server `/collector/collect` (`CollectTrash.action`): secuencia abrir compuerta → esperar entrada → cerrar compuerta (con soporte `use_sim:=true`).
+  - [ ] Servicio `/collector/set_gate` (`std_srvs/SetBool`: `true`=abrir, `false`=cerrar) para pruebas manuales.
+  - [ ] Publicador `/collector/status` (dejando abierta la lectura de un futuro sensor de confirmación de captura).
 
 ### 3.4 Verificación Fase 3
-- [ ] Con objeto de prueba frente a la cámara, comprobar que `trash_detector_node` publica detecciones, `visual_servoing_node` genera `/cmd_vel_vision` y `collector_node` ejecuta la acción `/collector/collect`.
+- [ ] Con una botella frente a la cámara, comprobar detección en `/vision/detections`, generación de `/cmd_vel_vision` y ejecución completa de `/collector/collect`.
 
 ---
 
 ## Fase 4 — Coordinador / Cerebro de Misión (`nahumbot_mission`)
 
-**Objetivo:** Unificar todos los modos del USV bajo un coordinador central determinista (FSM).
+**Objetivo:** Implementar el ciclo autónomo completo: **salir de `HOME` → recoger hasta `X` botellas → volver a `HOME` → esperar descarga manual → volver a salir hasta orden de parada**.
 
 ### 4.1 Interfaces de Misión (`nahumbot_interfaces`)
-- [ ] Definir `srv/SetMissionMode.srv` (`IDLE`, `MANUAL`, `WAYPOINT`, `AUTONOMOUS_TRASH`, `RETURN_HOME`, `ESTOP`).
-- [ ] Definir `srv/SetWaypoints.srv` (lista de coordenadas lat/lon).
-- [ ] Definir `msg/MissionState.msg` (modo activo, subestado FSM, objetivo actual, conteo de recolecciones).
+- [ ] Definir `srv/SetMissionMode.srv` (`IDLE`, `MANUAL`, `AUTONOMOUS_TRASH`, `RETURN_HOME`, `ESTOP`).
+- [ ] Definir `srv/SetWaypoints.srv` (ruta de búsqueda/patrullaje y/o zona de operación).
+- [ ] Definir `msg/MissionState.msg` (modo activo, subestado FSM, `collected_count`, `max_items`, `home_set`, objetivo actual).
 
 ### 4.2 Controlador de Waypoints y Coordinador
-- [ ] Crear `waypoint_nav_node` (migrando `src/server/map_mode.py` con control proporcional de rumbo, reemplazando el `sleep(6)` bloqueante actual) publicando `/cmd_vel_nav`.
+- [ ] Crear `waypoint_nav_node` (migrando `src/server/map_mode.py` con control proporcional usando rumbo real de BerryGPS-IMU, sin `sleep` bloqueante) publicando `/cmd_vel_nav`.
 - [ ] Crear `mission_manager_node` (FSM):
-  - [ ] Gestiona transiciones seguras entre `IDLE`, `MANUAL`, `PATROL_WAYPOINTS`, `APPROACH_TRASH`, `COLLECT`, `RETURN_HOME` y `ESTOP`.
-  - [ ] En modo `AUTONOMOUS_TRASH`: navega por waypoints → al detectar basura con confianza sostenida cambia a `APPROACH_TRASH` → al estar en rango dispara acción `/collector/collect` → al terminar retoma patrulla o pasa a `RETURN_HOME` si la cesta está llena.
-  - [ ] Conectar `PUT /change-mode` y `PUT /change-target` de `web_bridge_node` a los servicios de `mission_manager_node`.
+  - [ ] Parámetros ROS: `max_items` (`X` botellas por ciclo), `geofence_radius_m` (opcional), `approach_confirm_frames`.
+  - [ ] Guarda automáticamente `home_pose` al iniciar la misión (y permite sobreescribirla con `/mission/set_home`).
+  - [ ] Ciclo autónomo: `PATROL_WAYPOINTS` → (botella detectada) → `APPROACH_TRASH` → `COLLECT` (incrementa `collected_count`) → si `collected_count < max_items` vuelve a `PATROL_WAYPOINTS`, si `collected_count >= max_items` pasa a `RETURN_HOME`.
+  - [ ] Estado `WAIT_FOR_UNLOAD` al llegar a `HOME`: detiene motores, notifica en `/mission/state` y espera `/mission/confirm_unload` (`std_srvs/Trigger`) para resetear `collected_count = 0` y retomar `PATROL_WAYPOINTS`.
+  - [ ] Servicio `/mission/stop` (`std_srvs/Trigger`) para detener la misión de forma limpia desde cualquier estado.
+  - [ ] Conectar endpoints de `web_bridge_node` a los servicios de misión (`set_mode`, `set_waypoints`, `confirm_unload`, `stop`).
 
 ### 4.3 Verificación Fase 4
-- [ ] Probar ciclo completo en simulación (`use_sim:=true`): `PATROL` → detección simulada → `APPROACH_TRASH` → `COLLECT` → retorno a `PATROL` + interrupción inmediata con `MANUAL` o `ESTOP`.
+- [ ] Probar ciclo completo en simulación (`use_sim:=true`) con `max_items:=2`: `PATROL` → `APPROACH` → `COLLECT` (x2) → `RETURN_HOME` → `WAIT_FOR_UNLOAD` → `confirm_unload` → nueva salida → `stop`.
 - [ ] Probar en agua en entorno controlado.
 
 ---
 
-## Fase 5 — Expansión Autónoma (IMU/Brújula, LiDAR, `robot_localization` y `Nav2`)
+## Fase 5 — Localización Avanzada, SLAM, Evasión de Obstáculos y Sensores Opcionales
 
-**Objetivo:** Mejorar precisión de rumbo, añadir evasión de obstáculos y preparar navegación autónoma robusta.
+**Objetivo:** Construir mapa interno, fusionar sensores y evitar obstáculos (y opcionalmente zonas poco profundas).
 
-- [ ] Integrar sensor IMU/magnetómetro real en `imu_node` publicando `/imu/data` (`sensor_msgs/Imu`) — resuelve el pendiente de orientación en modo mapa.
-- [ ] Integrar LiDAR en `lidar_node` publicando `/scan` (`sensor_msgs/LaserScan`) y actualizar su transformada en `nahumbot_description`.
+- [ ] Integrar LiDAR en `lidar_node` publicando `/scan` (`sensor_msgs/LaserScan`) y calibrar `lidar_link` en `nahumbot_description`.
 - [ ] Configurar `robot_localization` (`ekf_node` + `navsat_transform_node`) para fusionar `/gps/fix` + `/imu/data` y publicar `/odometry/filtered` y TF `map -> odom -> base_link`.
-- [ ] Configurar **Nav2** (costmaps locales/globales con `/scan`) para reemplazar `waypoint_nav_node` y añadir evasión automática de obstáculos.
-- [ ] *(Opcional)* Evaluar migración de `mission_manager_node` de FSM a Behavior Tree (`py_trees_ros`) si la lógica de misión crece.
+- [ ] Configurar `slam_toolbox` (`/map`) + **Nav2** (costmaps locales/globales con `/scan`) para reemplazar `waypoint_nav_node` y añadir evasión automática de obstáculos.
+- [ ] *(Opcional / Futuro)* Integrar sensor de profundidad (`depth_node` publicando `/depth/range`, `sensor_msgs/Range`) al costmap local de Nav2 y a la seguridad de misión para evitar encallar.
+- [ ] *(Opcional / Futuro)* Integrar monitoreo de batería (`/battery/state`, `sensor_msgs/BatteryState`) para forzar `RETURN_HOME` por batería baja.
+- [ ] *(Opcional / Futuro)* Integrar sensor de confirmación de captura en la cesta en `collector_node`.
 
 ---
 
@@ -167,4 +164,6 @@
 
 | Fecha | Fase | Decisión / Nota |
 | :--- | :---: | :--- |
-| 2026-12-08 | Fase 0 | Se definió la arquitectura ROS 2 inicial y se creó esta carpeta de seguimiento. ROS 2 ya está instalado con Docker en la Raspberry Pi 5; el desarrollo de código se realiza en PC Windows aparte. |
+| 2026-12-08 | Fase 0 | Se definió la arquitectura ROS 2 inicial y se creó esta carpeta de seguimiento. ROS 2 ya está instalado con Docker en la Raspberry Pi 5; el desarrollo se realiza en PC Windows aparte. |
+| 2026-12-10 | Pre-Fase 0 | Arquitectura refinada: se descartan sensores de calidad de agua y bombas heredadas; visión diseñada para soportar tanto Pi 5 + AI HAT como Jetson Nano embarcada; recolección inicial por compuerta con servos; se aprovecha IMU/brújula integrada en OzzMaker BerryGPS-IMU desde Fase 2; misión definida como ciclo `HOME → X botellas → WAIT_FOR_UNLOAD (descarga manual) → repetir hasta parada`; sensor de profundidad y sensor de confirmación de captura quedan previstos como opcionales/futuros. |
+| 2026-12-10 | Fase 0 | Base Docker fijada en `ros:lyrical-ros-core` (`ROS_DISTRO=lyrical`, `ROS_DOMAIN_ID=42`). Se crearon `.gitattributes`, `docker/` (`Dockerfile`, `docker-compose.yml`, `entrypoint.sh`) y el esqueleto de los 9 paquetes en `ros2_ws/src/`. Pendiente verificación de build en Raspberry Pi 5. |
