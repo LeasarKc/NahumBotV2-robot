@@ -26,7 +26,7 @@
   - [x] `nahumbot_mission` (`ament_python`).
   - [x] `nahumbot_bridge` (`ament_python`).
   - [x] `nahumbot_bringup` (`ament_python` con `.launch.py` y YAMLs).
-- [ ] Verificar en la Raspberry Pi 5 que `docker compose build` y `colcon build` compilan limpio dentro del contenedor Docker.
+- [x] Verificar en la Raspberry Pi 5 que `docker compose build` y `colcon build` compilan limpio dentro del contenedor Docker.
 
 **Criterio de salida Fase 0:** `colcon build` y `source install/setup.bash` funcionan sin errores dentro del contenedor en la Pi 5.
 
@@ -166,4 +166,4 @@
 | :--- | :---: | :--- |
 | 2026-12-08 | Fase 0 | Se definió la arquitectura ROS 2 inicial y se creó esta carpeta de seguimiento. ROS 2 ya está instalado con Docker en la Raspberry Pi 5; el desarrollo se realiza en PC Windows aparte. |
 | 2026-12-10 | Pre-Fase 0 | Arquitectura refinada: se descartan sensores de calidad de agua y bombas heredadas; visión diseñada para soportar tanto Pi 5 + AI HAT como Jetson Nano embarcada; recolección inicial por compuerta con servos; se aprovecha IMU/brújula integrada en OzzMaker BerryGPS-IMU desde Fase 2; misión definida como ciclo `HOME → X botellas → WAIT_FOR_UNLOAD (descarga manual) → repetir hasta parada`; sensor de profundidad y sensor de confirmación de captura quedan previstos como opcionales/futuros. |
-| 2026-12-10 | Fase 0 | Base Docker fijada en `ros:lyrical-ros-core` (`ROS_DISTRO=lyrical`, `ROS_DOMAIN_ID=42`). Se crearon `.gitattributes`, `docker/` (`Dockerfile`, `docker-compose.yml`, `entrypoint.sh`) y el esqueleto de los 9 paquetes en `ros2_ws/src/`. Pendiente verificación de build en Raspberry Pi 5. |
+| 2026-12-10 | Fase 0 | Base Docker fijada en `ros:lyrical-ros-core` (`ROS_DISTRO=lyrical`, `ROS_DOMAIN_ID=42`). Se crearon `.gitattributes`, `docker/` (`Dockerfile`, `docker-compose.yml`, `entrypoint.sh`) y el esqueleto de los 9 paquetes en `ros2_ws/src/`. Compilación verificada en Raspberry Pi 5 (`9 packages finished [11.2s]`). Nota para Fase 2: `/dev/i2c-1` no está habilitado todavía en el host de la Pi (`raspi-config` → Interface Options → I2C). |
