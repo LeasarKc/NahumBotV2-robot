@@ -1,0 +1,13 @@
+propulsion_node:
+  ros__parameters:
+    use_sim: true
+    auto_arm: true
+    max_speed_pct: 100.0
+    watchdog_timeout_s: 0.75
+    arming_seconds: 2.0
+    reverse_neutral_pause_s: 0.08
+    invert_left: false
+    invert_right: false
+    pin_left: 18
+    pin_right: 13
+    status_rate_hz: 5.0

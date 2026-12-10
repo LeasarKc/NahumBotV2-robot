@@ -19,6 +19,8 @@ setup(
     description='Control de motores brushless (ESC), mezcla diferencial y watchdog.',
     license='MIT',
     entry_points={
-        'console_scripts': [],
+        'console_scripts': [
+            'propulsion_node = nahumbot_propulsion.propulsion_node:main',
+        ],
     },
 )

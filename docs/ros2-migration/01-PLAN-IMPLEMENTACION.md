@@ -37,27 +37,27 @@
 **Objetivo:** Controlar el USV manualmente desde la interfaz actual exactamente igual que hoy, pero ya corriendo sobre ROS 2 con seguridad (watchdog).
 
 ### 1.1 Interfaces mínimas (`nahumbot_interfaces`)
-- [ ] Definir `msg/PropulsionStatus.msg` (pulsos PWM izq/der, armado, estop, modo sim, watchdog activo).
-- [ ] Compilar `nahumbot_interfaces` y verificar con `ros2 interface show`.
+- [x] Definir `msg/PropulsionStatus.msg` (pulsos PWM izq/der, armado, estop, modo sim, watchdog activo).
+- [ ] Compilar `nahumbot_interfaces` y verificar con `ros2 interface show nahumbot_interfaces/msg/PropulsionStatus`.
 
 ### 1.2 Nodo de propulsión (`nahumbot_propulsion`)
-- [ ] Adaptar `src/motor/brushless_movement.py` a una clase driver reutilizable (`BrushlessController`) sin efectos secundarios al importar (sin armar ESC automáticamente en `import`).
-- [ ] Crear `propulsion_node`:
-  - [ ] Parámetros ROS: `use_sim` (bool), `max_speed_pct`, `watchdog_timeout_s` (default `0.75`), `arming_seconds` (`2.0`), `reverse_neutral_pause_s` (`0.08`), `invert_left`, `invert_right`.
-  - [ ] Suscriptor a `/cmd_vel` (`geometry_msgs/Twist`): convertir `(linear.x, angular.z)` a mezcla diferencial en pulsos `1000..2000 µs`.
-  - [ ] Timer watchdog: si pasan `watchdog_timeout_s` sin recibir `/cmd_vel`, enviar `1500 µs` a ambos ESC.
-  - [ ] Servicio `/propulsion/arm` (`std_srvs/SetBool`).
-  - [ ] Servicio `/propulsion/estop` (`std_srvs/Trigger`).
-  - [ ] Publicador `/propulsion/status` (`nahumbot_interfaces/PropulsionStatus`).
-  - [ ] Apagado seguro (`destroy_node` / señal SIGINT): devolver ambos ESC a `1500 µs` y liberar PWM/GPIO.
-- [ ] Configurar `twist_mux` (`config/twist_mux.yaml`) con prioridades: `estop` > `manual` (`/cmd_vel_manual`) > `vision` (`/cmd_vel_vision`) > `nav` (`/cmd_vel_nav`).
+- [x] Adaptar `src/motor/brushless_movement.py` a una clase driver reutilizable (`BrushlessController`) sin efectos secundarios al importar (sin armar ESC automáticamente en `import`).
+- [x] Crear `propulsion_node`:
+  - [x] Parámetros ROS: `use_sim` (bool), `max_speed_pct`, `watchdog_timeout_s` (default `0.75`), `arming_seconds` (`2.0`), `reverse_neutral_pause_s` (`0.08`), `invert_left`, `invert_right`.
+  - [x] Suscriptor a `/cmd_vel` (`geometry_msgs/Twist`): convertir `(linear.x, angular.z)` a mezcla diferencial en pulsos `1000..2000 µs`.
+  - [x] Timer watchdog: si pasan `watchdog_timeout_s` sin recibir `/cmd_vel`, enviar `1500 µs` a ambos ESC.
+  - [x] Servicio `/propulsion/arm` (`std_srvs/SetBool`).
+  - [x] Servicio `/propulsion/estop` (`std_srvs/Trigger`).
+  - [x] Publicador `/propulsion/status` (`nahumbot_interfaces/PropulsionStatus`).
+  - [x] Apagado seguro (`shutdown_safe` / señal SIGINT): devolver ambos ESC a `1500 µs` y liberar PWM/GPIO.
+- [x] Configurar `twist_mux` (`config/twist_mux.yaml`) con prioridades: `estop` > `manual` (`/cmd_vel_manual`) > `vision` (`/cmd_vel_vision`) > `nav` (`/cmd_vel_nav`).
 
 ### 1.3 Puente Web (`nahumbot_bridge`)
-- [ ] Crear `web_bridge_node` (FastAPI + `rclpy`) exponiendo los endpoints actuales de control manual:
-  - [ ] `POST /control-robot` → publica en `/cmd_vel_manual` (con timer de refresco mientras la acción esté activa, respetando el watchdog).
-  - [ ] `PUT /change-speed` → ajusta escala de velocidad manual.
-  - [ ] `GET /current-status` → lee estado actual de los tópicos ROS 2.
-- [ ] Crear launch file `bringup_manual.launch.py` (lanza `propulsion_node`, `twist_mux` y `web_bridge_node` con argumento `use_sim:=true|false`).
+- [x] Crear `web_bridge_node` (FastAPI + `rclpy`) exponiendo los endpoints actuales de control manual:
+  - [x] `POST /control-robot` → publica en `/cmd_vel_manual` (con timer de refresco a 10 Hz mientras la acción esté activa, respetando el watchdog).
+  - [x] `PUT /change-speed` → ajusta escala de velocidad manual.
+  - [x] `GET /current-status` → lee estado actual de los tópicos ROS 2 (`/propulsion/status`).
+- [x] Crear launch file `bringup_manual.launch.py` (lanza `propulsion_node`, `twist_mux` y `web_bridge_node` con argumento `use_sim:=true|false`).
 
 ### 1.4 Verificación Fase 1
 - [ ] Prueba en simulación (`use_sim:=true`): mover desde la interfaz / Swagger y verificar `/cmd_vel` y `/propulsion/status`.

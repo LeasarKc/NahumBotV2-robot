@@ -90,4 +90,4 @@ Al configurar `Dockerfile` / `docker-compose.yml` para la Pi 5 (arquitectura **A
    - Sensores de alta frecuencia (cámara, LiDAR, IMU): `SensorDataQoS` (`BEST_EFFORT`, `KEEP_LAST(1-5)`).
    - Comandos de velocidad (`/cmd_vel`): `KEEP_LAST(1)` para no acumular comandos viejos.
    - Estados de misión y recolección: `RELIABLE` (`TRANSIENT_LOCAL` donde aplique).
-5. **Actualizar el plan al terminar:** marcar `[x]` y registrar decisiones en `01-PLAN-IMPLEMENTACION.md`.
+5. **Actualizar el plan y las instrucciones del usuario al terminar:** al concluir cualquier cambio, marcar `[x]` y registrar decisiones en `01-PLAN-IMPLEMENTACION.md`, y **dejar siempre en `04-INSTRUCCIONES-USUARIO.md` los comandos exactos** (con checkboxes) que el usuario deba ejecutar en su PC o en la Raspberry Pi 5 para compilar, configurar o probar lo implementado.

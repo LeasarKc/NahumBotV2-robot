@@ -19,6 +19,8 @@ setup(
     description='Puente FastAPI/WebSocket entre la interfaz web actual y ROS 2.',
     license='MIT',
     entry_points={
-        'console_scripts': [],
+        'console_scripts': [
+            'web_bridge_node = nahumbot_bridge.web_bridge_node:main',
+        ],
     },
 )
