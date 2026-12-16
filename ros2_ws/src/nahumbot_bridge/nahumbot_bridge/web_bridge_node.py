@@ -253,7 +253,11 @@ class WebBridgeNode(Node):
                 self.running = True
                 twist = self._action_to_twist(action, self.movement_speed)
 
-        self._cmd_pub.publish(twist)
+        if rclpy.ok():
+            try:
+                self._cmd_pub.publish(twist)
+            except Exception:
+                pass
 
     def set_speed(self, speed: int) -> int:
         with self._lock:
