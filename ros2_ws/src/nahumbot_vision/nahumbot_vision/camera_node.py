@@ -5,6 +5,7 @@ import math
 import threading
 import time
 from typing import Optional, Tuple
+import urllib.request
 
 import cv2
 import numpy as np
@@ -188,12 +189,87 @@ class _OpenCVCapture:
             self._cap.release()
 
 
+class _MjpegStreamCapture:
+    """Lee un stream MJPEG HTTP (ej. host_camera_stream.py en 127.0.0.1:8081/stream.mjpg)."""
+
+    def __init__(self, url: str, flip_mode: str = "none", logger=None):
+        self._url = url
+        self._flip_mode = flip_mode
+        self._logger = logger
+        self._lock = threading.Lock()
+        self._stop = threading.Event()
+        self._latest_jpeg: Optional[bytes] = None
+        self._connected = False
+        self._thread = threading.Thread(target=self._reader_loop, name="mjpeg-reader", daemon=True)
+        self._thread.start()
+
+    def _reader_loop(self) -> None:
+        while not self._stop.is_set():
+            try:
+                with urllib.request.urlopen(self._url, timeout=3.0) as resp:
+                    self._connected = True
+                    buf = bytearray()
+                    while not self._stop.is_set():
+                        chunk = resp.read(8192)
+                        if not chunk:
+                            break
+                        buf.extend(chunk)
+                        # Buscar delimitadores JPEG SOI (FFD8) ... EOI (FFD9)
+                        start = buf.find(b"\xff\xd8")
+                        if start == -1:
+                            if len(buf) > 131072:
+                                buf.clear()
+                            continue
+                        end = buf.find(b"\xff\xd9", start + 2)
+                        if end != -1:
+                            jpeg = bytes(buf[start : end + 2])
+                            del buf[: end + 2]
+                            with self._lock:
+                                self._latest_jpeg = jpeg
+            except Exception:
+                self._connected = False
+                self._stop.wait(1.0)
+
+    def isOpened(self) -> bool:
+        return not self._stop.is_set()
+
+    def read_jpeg(self) -> Optional[bytes]:
+        with self._lock:
+            return self._latest_jpeg
+
+    def read(self) -> Tuple[bool, Optional[np.ndarray]]:
+        jpeg = self.read_jpeg()
+        if not jpeg:
+            return False, None
+        arr = np.frombuffer(jpeg, dtype=np.uint8)
+        frame = cv2.imdecode(arr, cv2.IMREAD_COLOR)
+        if frame is None or frame.size == 0:
+            return False, None
+        if self._flip_mode != "none":
+            frame = _apply_cv_flip(frame, self._flip_mode)
+        return True, frame
+
+    def release(self) -> None:
+        self._stop.set()
+        self._thread.join(timeout=1.5)
+
+
+def _check_http_reachable(url: str, timeout: float = 1.0) -> bool:
+    try:
+        health_url = url.rsplit("/", 1)[0] + "/health"
+        with urllib.request.urlopen(health_url, timeout=timeout) as resp:
+            return resp.status == 200
+    except Exception:
+        return False
+
+
 class CameraNode(Node):
     def __init__(self) -> None:
         super().__init__("camera_node")
 
         self.declare_parameter("use_sim", True)
-        self.declare_parameter("source", "auto")  # auto | picamera2 | opencv
+        self.declare_parameter("source", "auto")  # auto | mjpeg | picamera2 | opencv
+        self.declare_parameter("stream_url", "http://127.0.0.1:8081/stream.mjpg")
         self.declare_parameter("camera_index", 0)
         self.declare_parameter("width", 640)
         self.declare_parameter("height", 480)
@@ -206,6 +282,7 @@ class CameraNode(Node):
 
         self.use_sim = bool(self.get_parameter("use_sim").value)
         self.source = str(self.get_parameter("source").value).strip().lower()
+        self.stream_url = str(self.get_parameter("stream_url").value).strip()
         self.camera_index = int(self.get_parameter("camera_index").value)
         self.width = int(self.get_parameter("width").value)
         self.height = int(self.get_parameter("height").value)
@@ -235,6 +312,10 @@ class CameraNode(Node):
                 f"camera_node en modo simulación ({self.width}x{self.height} @ {self.fps:.1f} FPS)."
             )
             return _SimulatedCapture(self.width, self.height)
+
+        if self.source == "mjpeg" or (self.source == "auto" and _check_http_reachable(self.stream_url)):
+            self.get_logger().info(f"Cámara conectada al puente MJPEG del host ({self.stream_url}).")
+            return _MjpegStreamCapture(self.stream_url, flip_mode=self.flip_mode, logger=self.get_logger())
 
         if self.source in ("auto", "picamera2"):
             try:
@@ -278,6 +359,36 @@ class CameraNode(Node):
 
     def _capture_and_publish(self) -> None:
         if self._cap is None or not self._cap.isOpened():
+            return
+
+        # Atajo sin re-codificar JPEG si venimos de _MjpegStreamCapture y no hay flip por software
+        if isinstance(self._cap, _MjpegStreamCapture) and self.flip_mode == "none":
+            jpeg = self._cap.read_jpeg()
+            if not jpeg:
+                return
+            self._warned_no_frame = False
+            stamp = self.get_clock().now().to_msg()
+            comp_msg = CompressedImage()
+            comp_msg.header.stamp = stamp
+            comp_msg.header.frame_id = self.frame_id
+            comp_msg.format = "jpeg"
+            comp_msg.data = jpeg
+            self._comp_pub.publish(comp_msg)
+
+            if self._raw_pub is not None and self._raw_pub.get_subscription_count() > 0:
+                arr = np.frombuffer(jpeg, dtype=np.uint8)
+                frame = cv2.imdecode(arr, cv2.IMREAD_COLOR)
+                if frame is not None and frame.size > 0:
+                    raw_msg = Image()
+                    raw_msg.header.stamp = stamp
+                    raw_msg.header.frame_id = self.frame_id
+                    raw_msg.height = int(frame.shape[0])
+                    raw_msg.width = int(frame.shape[1])
+                    raw_msg.encoding = "bgr8"
+                    raw_msg.is_bigendian = 0
+                    raw_msg.step = int(frame.shape[1] * frame.shape[2])
+                    raw_msg.data = frame.tobytes()
+                    self._raw_pub.publish(raw_msg)
             return
 
         ok, frame = self._cap.read()

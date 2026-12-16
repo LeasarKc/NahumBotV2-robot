@@ -112,29 +112,39 @@ Cada vez que un agente termine cambios en este PC:
   source install/setup.bash
   ```
 
-### Paso 2: Prueba A — Todo en Simulación (`use_sim:=true`)
-- [ ] Lanzar el stack completo de Fase 2 en simulación:
-  ```bash
-  ros2 launch nahumbot_bringup bringup_sensors.launch.py use_sim:=true
-  ```
-- [ ] Abrir tu **frontend actual** (o Swagger en `http://<IP-DE-LA-PI>:8050/docs`) y comprobar:
-  1. Que el stream de cámara (`/socket-camera`) muestra la imagen simulada con el reloj y el círculo verde en movimiento.
-  2. Que el mapa/ubicación (`/current-location`) recibe coordenadas simuladas y orientación (`orientation_source: "imu"`).
-  3. Que `GET /current-status` muestra `"has_camera": true`, `"has_gps": true`, `"has_imu": true`.
-- [ ] *(En otra terminal dentro del contenedor con `docker exec -it <CONTENEDOR> bash`)* Verificar frecuencias y árbol TF2:
-  ```bash
-  source /workspace/ros2_ws/install/setup.bash
-  ros2 topic hz /camera/image_raw/compressed /gps/fix /imu/data
-  ros2 run tf2_tools view_frames
-  ```
-  *Resultado esperado:* genera un PDF `frames_*.pdf` con `base_link` → `gps_link`, `imu_link`, `camera_link`, `lidar_link`, `depth_link`.
+### Paso 2: Prueba A — Todo en Simulación (`use_sim:=true`) ✅
+- [x] Lanzar el stack completo de Fase 2 en simulación (`bringup_sensors.launch.py use_sim:=true`) y verificar cámara, GPS/IMU y controles en el frontend.
 
-### Paso 3: Prueba B — Sensores Reales en la Raspberry Pi 5
+### Paso 3: Prueba B — Sensores Reales en la Raspberry Pi 5 (Cámara CSI `ov64a40` + BerryGPS-IMU) ⏳
 > ⚠️ **SEGURIDAD:** Si los motores siguen conectados, **retira las hélices** antes de usar `use_sim:=false`.
 
-- [ ] Si tienes el **BerryGPS-IMU** conectado por header GPIO, comprueba primero en el host que aparezca en `i2cdetect -y 1` (direcciones típicas `0x1c`/`0x1e` y `0x6a`/`0x6b`). Si usas `gpsd`, asegúrate de iniciarlo en el host (`sudo systemctl start gpsd`).
-- [ ] Dentro del contenedor, lanzar con hardware real:
-  ```bash
-  ros2 launch nahumbot_bringup bringup_sensors.launch.py use_sim:=false max_speed_pct:=35.0
-  ```
-- [ ] Verificar en los logs qué detectó cada nodo (`camera_node`, `gps_node`, `imu_node`) y probar cámara + GPS + orientación en tu interfaz.
+1. **Deshabilitar la consola serial sobre `/dev/serial0` (arregla `$GNTXT More than 100 frame errors` del GPS):**
+   ```bash
+   sudo raspi-config
+   # Interface Options -> Serial Port
+   #   "Would you like a login shell to be accessible over serial?" -> NO
+   #   "Would you like the serial port hardware to be enabled?"     -> YES
+   # Finish -> Reboot
+   ```
+2. **Verificar pines I2C del BerryGPS-IMU** (si está con cables Dupont, conectar también **Pin 3 = GPIO 2 / SDA** y **Pin 5 = GPIO 3 / SCL** además de 3.3V/GND/TX/RX) y comprobar en el host:
+   ```bash
+   i2cdetect -y 1
+   ```
+3. **Lanzar el puente de cámara CSI en el host de la Pi 5** (en una terminal fuera de Docker, déjala corriendo):
+   ```bash
+   cd ~/Desktop/NahumBotV2-robot
+   git pull
+   python3 docker/host_camera_stream.py --width 640 --height 480 --fps 15
+   ```
+   *(Debe imprimir: `Host Camera MJPEG activo -> http://127.0.0.1:8081/stream.mjpg`.)*
+4. **En otra terminal de la Pi 5, entrar al contenedor Docker y lanzar Fase 2 real:**
+   ```bash
+   cd ~/Desktop/NahumBotV2-robot/docker
+   docker compose run --rm nahumbot_ros2
+   ```
+   Dentro del contenedor:
+   ```bash
+   ros2 launch nahumbot_bringup bringup_sensors.launch.py use_sim:=false max_speed_pct:=35.0
+   ```
+   *(Al haberse instalado con `--symlink-install`, no hace falta volver a correr `colcon build`.)*
+- [ ] Verificar en los logs que `camera_node` imprime `Cámara conectada al puente MJPEG del host`, que `gps_node` lee `/dev/serial0` sin errores de trama, y que la cámara en vivo se ve en el frontend.

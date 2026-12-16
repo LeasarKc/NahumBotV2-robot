@@ -2,6 +2,7 @@ camera_node:
   ros__parameters:
     use_sim: true
     source: "auto"
+    stream_url: "http://127.0.0.1:8081/stream.mjpg"
     camera_index: 0
     width: 640
     height: 480
