@@ -1,0 +1,63 @@
+<?xml version="1.0"?>
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro" name="nahumbot_usv">
+
+  <!--
+    Convención ROS 2 (REP-103):
+      +X = proa (adelante)
+      +Y = babor (izquierda)
+      +Z = arriba
+    Ajustar las coordenadas xyz/rpy cuando se midan las posiciones exactas en el casco.
+  -->
+
+  <link name="base_link">
+    <visual>
+      <geometry>
+        <box size="0.80 0.50 0.20"/>
+      </geometry>
+      <material name="hull_blue">
+        <color rgba="0.1 0.4 0.7 1.0"/>
+      </material>
+    </visual>
+  </link>
+
+  <!-- Antena GPS (OzzMaker BerryGPS-IMU) -->
+  <link name="gps_link"/>
+  <joint name="gps_joint" type="fixed">
+    <parent link="base_link"/>
+    <child link="gps_link"/>
+    <origin xyz="0.0 0.0 0.18" rpy="0 0 0"/>
+  </joint>
+
+  <!-- IMU / Brújula (OzzMaker BerryGPS-IMU) -->
+  <link name="imu_link"/>
+  <joint name="imu_joint" type="fixed">
+    <parent link="base_link"/>
+    <child link="imu_link"/>
+    <origin xyz="0.0 0.0 0.15" rpy="0 0 0"/>
+  </joint>
+
+  <!-- Cámara frontal (orientada hacia proa con ligera inclinación hacia el agua) -->
+  <link name="camera_link"/>
+  <joint name="camera_joint" type="fixed">
+    <parent link="base_link"/>
+    <child link="camera_link"/>
+    <origin xyz="0.35 0.0 0.22" rpy="0 0.17 0"/>
+  </joint>
+
+  <!-- Placeholder Fase 5: LiDAR 2D -->
+  <link name="lidar_link"/>
+  <joint name="lidar_joint" type="fixed">
+    <parent link="base_link"/>
+    <child link="lidar_link"/>
+    <origin xyz="0.15 0.0 0.30" rpy="0 0 0"/>
+  </joint>
+
+  <!-- Placeholder Opcional: Sensor de profundidad mirando hacia abajo -->
+  <link name="depth_link"/>
+  <joint name="depth_joint" type="fixed">
+    <parent link="base_link"/>
+    <child link="depth_link"/>
+    <origin xyz="0.0 0.0 -0.10" rpy="0 1.5708 0"/>
+  </joint>
+
+</robot>

@@ -19,6 +19,10 @@ setup(
     description='GPS, IMU/brujula (BerryGPS-IMU), LiDAR, SLAM y logger de trayectoria.',
     license='MIT',
     entry_points={
-        'console_scripts': [],
+        'console_scripts': [
+            'gps_node = nahumbot_localization.gps_node:main',
+            'imu_node = nahumbot_localization.imu_node:main',
+            'trajectory_logger_node = nahumbot_localization.trajectory_logger_node:main',
+        ],
     },
 )

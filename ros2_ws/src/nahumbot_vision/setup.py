@@ -19,6 +19,8 @@ setup(
     description='Captura de camara, deteccion de basura plastica y control visual.',
     license='MIT',
     entry_points={
-        'console_scripts': [],
+        'console_scripts': [
+            'camera_node = nahumbot_vision.camera_node:main',
+        ],
     },
 )

@@ -1,0 +1,41 @@
+camera_node:
+  ros__parameters:
+    use_sim: true
+    source: "auto"
+    camera_index: 0
+    width: 640
+    height: 480
+    fps: 15.0
+    flip_mode: "none"
+    jpeg_quality: 80
+    lens_position: -1.0
+    publish_raw: true
+    frame_id: "camera_link"
+
+gps_node:
+  ros__parameters:
+    use_sim: true
+    source: "auto"
+    gpsd_host: "127.0.0.1"
+    gpsd_port: 2947
+    serial_port: "/dev/serial0"
+    baudrate: 9600
+    rate_hz: 2.0
+    frame_id: "gps_link"
+
+imu_node:
+  ros__parameters:
+    use_sim: true
+    i2c_bus: 1
+    rate_hz: 20.0
+    frame_id: "imu_link"
+    magnetic_declination_deg: 0.0
+    mag_offset_x: 0.0
+    mag_offset_y: 0.0
+    mag_offset_z: 0.0
+
+trajectory_logger_node:
+  ros__parameters:
+    enabled: false
+    file_path: "/workspace/trayectoria.csv"
+    interval_s: 1.0

@@ -1,17 +1,30 @@
 #!/usr/bin/env python3
 """Puente FastAPI <-> ROS 2 para mantener compatibilidad con la interfaz web actual."""
 
+import asyncio
+import base64
+import math
+import os
 import threading
+import time
 from typing import Optional
 
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
-from geometry_msgs.msg import Twist
+from fastapi.responses import Response
+from geojson import Point
+from geometry_msgs.msg import Twist, TwistStamped
 from nahumbot_interfaces.msg import PropulsionStatus
 from pydantic import BaseModel
 import rclpy
 from rclpy.node import Node
-from rclpy.qos import QoSHistoryPolicy, QoSProfile, QoSReliabilityPolicy
+from rclpy.qos import (
+    QoSHistoryPolicy,
+    QoSProfile,
+    QoSReliabilityPolicy,
+    qos_profile_sensor_data,
+)
+from sensor_msgs.msg import CompressedImage, Imu, NavSatFix
 from std_srvs.srv import SetBool, Trigger
 import uvicorn
 
@@ -35,6 +48,12 @@ class ArmCommand(BaseModel):
     arm: bool
 
 
+def _quaternion_to_yaw_deg(x: float, y: float, z: float, w: float) -> float:
+    siny_cosp = 2.0 * (w * z + x * y)
+    cosy_cosp = 1.0 - 2.0 * (y * y + z * z)
+    return (math.degrees(math.atan2(siny_cosp, cosy_cosp)) + 360.0) % 360.0
+
+
 class WebBridgeNode(Node):
     def __init__(self) -> None:
         super().__init__("web_bridge_node")
@@ -44,17 +63,20 @@ class WebBridgeNode(Node):
         self.declare_parameter("cmd_vel_rate_hz", 10.0)
         self.declare_parameter("default_speed", 30)
         self.declare_parameter("pivot_turn", False)
+        self.declare_parameter("trajectory_file", "/workspace/trayectoria.csv")
 
         self.host = str(self.get_parameter("host").value)
         self.port = int(self.get_parameter("port").value)
         cmd_rate_hz = max(2.0, float(self.get_parameter("cmd_vel_rate_hz").value))
         self.pivot_turn = bool(self.get_parameter("pivot_turn").value)
+        self.trajectory_file = str(self.get_parameter("trajectory_file").value)
 
         self._lock = threading.Lock()
         self.movement_mode = "control"
         self.movement_speed = max(0, min(100, int(self.get_parameter("default_speed").value)))
         self.current_action = "stop"
         self.running = False
+        self.is_shutting_down = False
 
         self._propulsion_status = {
             "pulse_left_us": 1500,
@@ -66,6 +88,15 @@ class WebBridgeNode(Node):
             "backend": "unknown",
         }
 
+        # Caché de sensores para WebSockets
+        self._latest_jpeg_b64: Optional[str] = None
+        self._latest_frame_seq: int = 0
+        self._latest_gps: Optional[dict] = None
+        self._latest_speed_ms: float = 0.0
+        self._latest_gps_course_deg: float = 0.0
+        self._latest_imu_yaw_deg: Optional[float] = None
+        self._latest_imu_monotonic: float = 0.0
+
         cmd_qos = QoSProfile(
             history=QoSHistoryPolicy.KEEP_LAST,
             depth=1,
@@ -74,6 +105,18 @@ class WebBridgeNode(Node):
         self._cmd_pub = self.create_publisher(Twist, "/cmd_vel_manual", cmd_qos)
         self._status_sub = self.create_subscription(
             PropulsionStatus, "/propulsion/status", self._on_propulsion_status, 10
+        )
+        self._cam_sub = self.create_subscription(
+            CompressedImage, "/camera/image_raw/compressed", self._on_camera_compressed, qos_profile_sensor_data
+        )
+        self._gps_fix_sub = self.create_subscription(
+            NavSatFix, "/gps/fix", self._on_gps_fix, qos_profile_sensor_data
+        )
+        self._gps_vel_sub = self.create_subscription(
+            TwistStamped, "/gps/vel", self._on_gps_vel, qos_profile_sensor_data
+        )
+        self._imu_sub = self.create_subscription(
+            Imu, "/imu/data", self._on_imu_data, qos_profile_sensor_data
         )
 
         self._arm_client = self.create_client(SetBool, "/propulsion/arm")
@@ -98,6 +141,72 @@ class WebBridgeNode(Node):
                 "backend": str(msg.backend),
             }
 
+    def _on_camera_compressed(self, msg: CompressedImage) -> None:
+        if not msg.data:
+            return
+        b64 = base64.b64encode(bytes(msg.data)).decode("ascii")
+        with self._lock:
+            self._latest_jpeg_b64 = b64
+            self._latest_frame_seq += 1
+
+    def _on_gps_fix(self, msg: NavSatFix) -> None:
+        var_x = float(msg.position_covariance[0])
+        var_y = float(msg.position_covariance[4])
+        error_m = round(math.sqrt(max(0.0, var_x + var_y)), 2) if (var_x > 0 or var_y > 0) else None
+        with self._lock:
+            self._latest_gps = {
+                "lat": float(msg.latitude),
+                "lng": float(msg.longitude),
+                "alt": float(msg.altitude),
+                "error_m": error_m,
+                "fix_mode": "FIX" if msg.status.status >= 0 else "NO_FIX",
+            }
+
+    def _on_gps_vel(self, msg: TwistStamped) -> None:
+        speed = math.hypot(msg.twist.linear.x, msg.twist.linear.y)
+        course_deg = (math.degrees(msg.twist.angular.z) + 360.0) % 360.0
+        with self._lock:
+            self._latest_speed_ms = round(speed, 2)
+            self._latest_gps_course_deg = round(course_deg, 2)
+
+    def _on_imu_data(self, msg: Imu) -> None:
+        yaw_deg = _quaternion_to_yaw_deg(
+            msg.orientation.x,
+            msg.orientation.y,
+            msg.orientation.z,
+            msg.orientation.w,
+        )
+        with self._lock:
+            self._latest_imu_yaw_deg = round(yaw_deg, 2)
+            self._latest_imu_monotonic = time.monotonic()
+
+    def get_latest_frame(self) -> tuple:
+        with self._lock:
+            return self._latest_frame_seq, self._latest_jpeg_b64
+
+    def get_latest_location_payload(self) -> Optional[dict]:
+        with self._lock:
+            if self._latest_gps is None:
+                return None
+            gps = dict(self._latest_gps)
+            speed = self._latest_speed_ms
+            # Preferir orientación real de IMU si llegó en los últimos 2 segundos
+            if self._latest_imu_yaw_deg is not None and (time.monotonic() - self._latest_imu_monotonic) < 2.0:
+                orientation = self._latest_imu_yaw_deg
+                orientation_source = "imu"
+            else:
+                orientation = self._latest_gps_course_deg
+                orientation_source = "gps"
+
+        return {
+            "coordinates": Point((gps["lng"], gps["lat"])),
+            "orientation": orientation,
+            "orientation_source": orientation_source,
+            "speed": speed,
+            "error_m": gps["error_m"],
+            "fix_mode": gps["fix_mode"],
+        }
+
     def _action_to_twist(self, action: str, speed_pct: int) -> Twist:
         twist = Twist()
         scale = max(0.0, min(100.0, float(speed_pct))) / 100.0
@@ -110,14 +219,12 @@ class WebBridgeNode(Node):
             if self.pivot_turn:
                 twist.angular.z = scale
             else:
-                # Igual al comportamiento legacy: motor izq neutro, der avanza
                 twist.linear.x = 0.5 * scale
                 twist.angular.z = 0.5 * scale
         elif action == "turn_right":
             if self.pivot_turn:
                 twist.angular.z = -scale
             else:
-                # Igual al comportamiento legacy: motor izq avanza, der neutro
                 twist.linear.x = 0.5 * scale
                 twist.angular.z = -0.5 * scale
         return twist
@@ -194,6 +301,9 @@ class WebBridgeNode(Node):
                 "current_action": self.current_action,
                 "movement_speed": self.movement_speed,
                 "propulsion": dict(self._propulsion_status),
+                "has_camera": self._latest_jpeg_b64 is not None,
+                "has_gps": self._latest_gps is not None,
+                "has_imu": self._latest_imu_yaw_deg is not None,
             }
 
 
@@ -236,7 +346,7 @@ def create_app(node: WebBridgeNode) -> FastAPI:
         if mode != "control":
             return {
                 "status": "error",
-                "message": "En Fase 1 solo está activo el modo 'control' (los modos autónomos se conectan en Fase 4).",
+                "message": "Los modos autónomos se activan en Fase 4; actualmente solo 'control' está activo.",
                 "current_status": node.get_current_status(),
             }
         node.set_manual_action("stop")
@@ -268,6 +378,57 @@ def create_app(node: WebBridgeNode) -> FastAPI:
         result["current_status"] = node.get_current_status()
         return result
 
+    @app.websocket("/socket-camera")
+    async def socket_camera(websocket: WebSocket):
+        await websocket.accept()
+        last_seq = -1
+        try:
+            while not node.is_shutting_down:
+                seq, b64 = node.get_latest_frame()
+                if b64 is not None and seq != last_seq:
+                    last_seq = seq
+                    await websocket.send_text(b64)
+                    await asyncio.sleep(0.05)  # ~20 FPS máx
+                else:
+                    await asyncio.sleep(0.05)
+        except (WebSocketDisconnect, asyncio.CancelledError):
+            pass
+
+    @app.websocket("/current-location")
+    async def current_location(websocket: WebSocket):
+        await websocket.accept()
+        try:
+            while not node.is_shutting_down:
+                payload = node.get_latest_location_payload()
+                if payload is not None:
+                    await websocket.send_json(payload)
+                await asyncio.sleep(0.5)
+        except (WebSocketDisconnect, asyncio.CancelledError):
+            pass
+
+    @app.get("/trajectory-log")
+    def get_trajectory_log():
+        path = node.trajectory_file
+        if not os.path.exists(path):
+            return {"status": "success", "exists": False, "filename": os.path.basename(path), "csv": ""}
+        with open(path, "r", encoding="utf-8") as f:
+            raw_csv = f.read()
+        return {"status": "success", "exists": True, "filename": os.path.basename(path), "csv": raw_csv}
+
+    @app.get("/trajectory-log/download")
+    def download_trajectory_log():
+        path = node.trajectory_file
+        if not os.path.exists(path):
+            raise HTTPException(status_code=404, detail=f"Archivo no encontrado ({path})")
+        with open(path, "r", encoding="utf-8") as f:
+            raw_csv = f.read()
+        filename = os.path.basename(path)
+        return Response(
+            content=raw_csv,
+            media_type="text/csv; charset=utf-8",
+            headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+        )
+
     return app
 
 
@@ -288,6 +449,7 @@ def main(args=None) -> None:
     except KeyboardInterrupt:
         pass
     finally:
+        node.is_shutting_down = True
         node.set_manual_action("stop")
         server.should_exit = True
         web_thread.join(timeout=2.0)
