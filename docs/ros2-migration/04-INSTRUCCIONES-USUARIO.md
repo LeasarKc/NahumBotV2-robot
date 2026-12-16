@@ -147,4 +147,5 @@ Cada vez que un agente termine cambios en este PC:
    ros2 launch nahumbot_bringup bringup_sensors.launch.py use_sim:=false max_speed_pct:=35.0
    ```
    *(Al haberse instalado con `--symlink-install`, no hace falta volver a correr `colcon build`.)*
-- [ ] Verificar en los logs que `camera_node` imprime `Cámara conectada al puente MJPEG del host`, que `gps_node` lee `/dev/serial0` sin errores de trama, y que la cámara en vivo se ve en el frontend.
+- [x] Verificar en los logs que `camera_node` imprime `Cámara conectada al puente MJPEG del host`, que `propulsion_node` arma con `hw_pwm`, que `gps_node` conecta a `gpsd`, y que la cámara real `ov64a40` se ve en el frontend.
+- [ ] *(Pendiente para próxima sesión en exterior)* Probar fix satelital del GPS al aire libre, verificar si el módulo BerryGPS trae IMU (`i2cdetect -y 1` / `11`) y generar el diagrama TF2 (`ros2 run tf2_tools view_frames`).
