@@ -92,6 +92,10 @@ class PropulsionNode(Node):
             self.driver.stop()
             return
 
+        prev_left = self.driver.current_pulse_left
+        prev_right = self.driver.current_pulse_right
+        prev_wd = self.watchdog_triggered
+
         if self.watchdog_triggered:
             self.watchdog_triggered = False
             self.get_logger().info("Watchdog recuperado: recibiendo /cmd_vel nuevamente.")
@@ -108,6 +112,13 @@ class PropulsionNode(Node):
             invert_right=invert_right,
         )
         self.driver.set_pulse_us(p_left, p_right)
+
+        if (
+            self.driver.current_pulse_left != prev_left
+            or self.driver.current_pulse_right != prev_right
+            or self.watchdog_triggered != prev_wd
+        ):
+            self._publish_status()
 
     def _check_watchdog(self) -> None:
         if not self.armed or self.estop:
@@ -128,6 +139,7 @@ class PropulsionNode(Node):
                     self.get_logger().warning(
                         f"Watchdog activado: {elapsed:.2f}s sin /cmd_vel -> motores en neutro (1500 µs)."
                     )
+                self._publish_status()
 
     def _on_arm_service(self, request: SetBool.Request, response: SetBool.Response) -> SetBool.Response:
         if request.data:

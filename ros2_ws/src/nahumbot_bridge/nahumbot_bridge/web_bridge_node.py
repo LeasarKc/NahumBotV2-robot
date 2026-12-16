@@ -378,6 +378,20 @@ def create_app(node: WebBridgeNode) -> FastAPI:
         result["current_status"] = node.get_current_status()
         return result
 
+    @app.websocket("/socket-status")
+    async def socket_status(websocket: WebSocket):
+        await websocket.accept()
+        last_sent = None
+        try:
+            while not node.is_shutting_down:
+                status = node.get_current_status()
+                if status != last_sent:
+                    await websocket.send_json(status)
+                    last_sent = status
+                await asyncio.sleep(0.1)
+        except (WebSocketDisconnect, asyncio.CancelledError):
+            pass
+
     @app.websocket("/socket-camera")
     async def socket_camera(websocket: WebSocket):
         await websocket.accept()
