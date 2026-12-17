@@ -6,7 +6,7 @@ from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument
 from launch.conditions import IfCondition
-from launch.substitutions import Command, LaunchConfiguration
+from launch.substitutions import Command, LaunchConfiguration, PythonExpression
 from launch_ros.actions import Node
 from launch_ros.parameter_descriptions import ParameterValue
 
@@ -30,6 +30,8 @@ def generate_launch_description() -> LaunchDescription:
     enable_camera_arg = DeclareLaunchArgument("enable_camera", default_value="true")
     enable_gps_arg = DeclareLaunchArgument("enable_gps", default_value="true")
     enable_imu_arg = DeclareLaunchArgument("enable_imu", default_value="true")
+    enable_lidar_arg = DeclareLaunchArgument("enable_lidar", default_value="true")
+    lidar_port_arg = DeclareLaunchArgument("lidar_port", default_value="auto")
     log_trajectory_arg = DeclareLaunchArgument("log_trajectory", default_value="false")
 
     robot_description = ParameterValue(Command(["xacro ", urdf_xacro]), value_type=str)
@@ -101,6 +103,46 @@ def generate_launch_description() -> LaunchDescription:
         ],
     )
 
+    lidar_sim_node = Node(
+        package="nahumbot_localization",
+        executable="lidar_sim_node",
+        name="lidar_sim_node",
+        output="screen",
+        condition=IfCondition(
+            PythonExpression(
+                [
+                    "'",
+                    LaunchConfiguration("use_sim"),
+                    "'.lower() == 'true' and '",
+                    LaunchConfiguration("enable_lidar"),
+                    "'.lower() == 'true'",
+                ]
+            )
+        ),
+    )
+
+    ldlidar_node = Node(
+        package="nahumbot_localization",
+        executable="ldlidar_node",
+        name="ldlidar_node",
+        output="screen",
+        condition=IfCondition(
+            PythonExpression(
+                [
+                    "'",
+                    LaunchConfiguration("use_sim"),
+                    "'.lower() == 'false' and '",
+                    LaunchConfiguration("enable_lidar"),
+                    "'.lower() == 'true'",
+                ]
+            )
+        ),
+        parameters=[
+            sensors_cfg,
+            {"port": LaunchConfiguration("lidar_port")},
+        ],
+    )
+
     trajectory_logger_node = Node(
         package="nahumbot_localization",
         executable="trajectory_logger_node",
@@ -130,6 +172,8 @@ def generate_launch_description() -> LaunchDescription:
             enable_camera_arg,
             enable_gps_arg,
             enable_imu_arg,
+            enable_lidar_arg,
+            lidar_port_arg,
             log_trajectory_arg,
             robot_state_publisher,
             propulsion_node,
@@ -137,6 +181,8 @@ def generate_launch_description() -> LaunchDescription:
             camera_node,
             gps_node,
             imu_node,
+            lidar_sim_node,
+            ldlidar_node,
             trajectory_logger_node,
             web_bridge_node,
         ]

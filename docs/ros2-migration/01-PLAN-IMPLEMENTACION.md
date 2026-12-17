@@ -86,7 +86,7 @@
 
 ### 2.4 Verificación Fase 2
 - [x] Verificar stream de cámara (simulación + **cámara CSI real `ov64a40`** vía `host_camera_stream.py`), propulsión hardware (`hw_pwm`) y 3 WebSockets (`/socket-camera`, `/current-location`, `/socket-status`) en el frontend.
-- [ ] Prueba de GPS en exterior (con fix satelital) + confirmar presencia física de IMU en BerryGPS-IMU (`i2cdetect -y 1` / `11`) + verificar árbol TF con `ros2 run tf2_tools view_frames`.
+- [ ] *(Pendiente)* Prueba de GPS en exterior (con fix satelital) + diagnosticar/reparar o reemplazar IMU del **BerryGPS-IMU v4** (no responde en `i2c-1` pese a cableado verificado; posible daño físico por caída) + verificar árbol TF con `ros2 run tf2_tools view_frames`.
 
 ---
 
@@ -169,3 +169,4 @@
 | 2026-12-10 | Fase 0 | Base Docker fijada en `ros:lyrical-ros-core` (`ROS_DISTRO=lyrical`, `ROS_DOMAIN_ID=42`). Se crearon `.gitattributes`, `docker/` (`Dockerfile`, `docker-compose.yml`, `entrypoint.sh`) y el esqueleto de los 9 paquetes en `ros2_ws/src/`. Compilación verificada en Raspberry Pi 5 (`9 packages finished [11.2s]`). Nota para Fase 2: `/dev/i2c-1` no está habilitado todavía en el host de la Pi (`raspi-config` → Interface Options → I2C). |
 | 2026-12-16 | Fase 1 | Fase 1 completada y validada en Raspberry Pi 5 tanto en modo simulación (`use_sim:=true`) como con motores brushless reales (`use_sim:=false`) sobre ROS 2 (`propulsion_node`, `twist_mux` y `web_bridge_node`). Listo para iniciar Fase 2 (Cámara, GPS + BerryGPS-IMU y TF2). |
 | 2026-12-16 | Fase 2 | Implementados `nahumbot.urdf.xacro`, `camera_node` (con puente MJPEG `docker/host_camera_stream.py` para Pi Camera CSI `ov64a40`), `gps_node`, `imu_node`, `trajectory_logger_node`, `web_bridge_node` (WebSockets completos) y `bringup_sensors.launch.py`. Validados en simulación completa y en hardware real (cámara `ov64a40` + motores `hw_pwm` + `gps_node` conectado a `gpsd`). Pendiente únicamente prueba de GPS en exterior y verificar si el módulo BerryGPS tiene IMU en I2C. |
+| 2026-12-17 | Fase 2 / Fase 5 | Confirmado hardware **BerryGPS-IMU v4**; bus `i2c-1` sano (`pinctrl get 2,3` = `SDA1/SCL1 hi`) pero ninguno de los 4 chips responde por I2C (posible daño físico por caída; queda pendiente en Fase 2 sin bloquear avance). Se prioriza integración y visualización en tiempo real del **LiDAR (`/scan`)** antes de Fase 3 para comparar dos modelos físicos de LiDAR. |

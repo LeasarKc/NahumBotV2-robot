@@ -40,3 +40,15 @@ trajectory_logger_node:
     enabled: false
     file_path: "/workspace/trayectoria.csv"
     interval_s: 1.0
+
+ldlidar_node:
+  ros__parameters:
+    port: "auto"
+    baudrate: 230400
+    frame_id: "lidar_link"
+    range_min: 0.05
+    range_max: 12.0
+    min_intensity: 15
+    num_bins: 360
+    angle_offset_deg: 0.0
+    clockwise_to_ccw: true

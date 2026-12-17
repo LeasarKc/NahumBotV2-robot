@@ -22,6 +22,8 @@ setup(
         'console_scripts': [
             'gps_node = nahumbot_localization.gps_node:main',
             'imu_node = nahumbot_localization.imu_node:main',
+            'ldlidar_node = nahumbot_localization.ldlidar_node:main',
+            'lidar_sim_node = nahumbot_localization.lidar_sim_node:main',
             'trajectory_logger_node = nahumbot_localization.trajectory_logger_node:main',
         ],
     },

@@ -24,7 +24,7 @@ from rclpy.qos import (
     QoSReliabilityPolicy,
     qos_profile_sensor_data,
 )
-from sensor_msgs.msg import CompressedImage, Imu, NavSatFix
+from sensor_msgs.msg import CompressedImage, Imu, LaserScan, NavSatFix
 from std_srvs.srv import SetBool, Trigger
 import uvicorn
 
@@ -96,6 +96,9 @@ class WebBridgeNode(Node):
         self._latest_gps_course_deg: float = 0.0
         self._latest_imu_yaw_deg: Optional[float] = None
         self._latest_imu_monotonic: float = 0.0
+        self._latest_lidar_scan: Optional[dict] = None
+        self._latest_lidar_seq: int = 0
+        self._latest_lidar_monotonic: float = 0.0
 
         cmd_qos = QoSProfile(
             history=QoSHistoryPolicy.KEEP_LAST,
@@ -117,6 +120,9 @@ class WebBridgeNode(Node):
         )
         self._imu_sub = self.create_subscription(
             Imu, "/imu/data", self._on_imu_data, qos_profile_sensor_data
+        )
+        self._scan_sub = self.create_subscription(
+            LaserScan, "/scan", self._on_lidar_scan, qos_profile_sensor_data
         )
 
         self._arm_client = self.create_client(SetBool, "/propulsion/arm")
@@ -179,6 +185,48 @@ class WebBridgeNode(Node):
         with self._lock:
             self._latest_imu_yaw_deg = round(yaw_deg, 2)
             self._latest_imu_monotonic = time.monotonic()
+
+    def _on_lidar_scan(self, msg: LaserScan) -> None:
+        total = len(msg.ranges)
+        if total == 0:
+            return
+
+        # Submuestrear si el LiDAR supera 720 puntos por barrido para mantener WebSocket ágil
+        step = max(1, total // 360) if total > 720 else 1
+        r_min = float(msg.range_min) if math.isfinite(msg.range_min) else 0.05
+        r_max = float(msg.range_max) if math.isfinite(msg.range_max) else 30.0
+
+        points = []
+        min_dist: Optional[float] = None
+        for i in range(0, total, step):
+            r = float(msg.ranges[i])
+            if not math.isfinite(r) or r < r_min or r > r_max:
+                continue
+            angle = float(msg.angle_min) + i * float(msg.angle_increment)
+            # REP-103: +X proa (adelante), +Y babor (izquierda)
+            x = round(r * math.cos(angle), 3)
+            y = round(r * math.sin(angle), 3)
+            points.append([x, y])
+            if min_dist is None or r < min_dist:
+                min_dist = r
+
+        payload = {
+            "frame_id": msg.header.frame_id or "lidar_link",
+            "range_min": round(r_min, 3),
+            "range_max": round(r_max, 3),
+            "points": points,
+            "min_distance_m": round(min_dist, 3) if min_dist is not None else None,
+            "valid_count": len(points),
+            "total_count": total,
+        }
+        with self._lock:
+            self._latest_lidar_scan = payload
+            self._latest_lidar_seq += 1
+            self._latest_lidar_monotonic = time.monotonic()
+
+    def get_latest_lidar_scan(self) -> tuple:
+        with self._lock:
+            return self._latest_lidar_seq, self._latest_lidar_scan
 
     def get_latest_frame(self) -> tuple:
         with self._lock:
@@ -308,6 +356,8 @@ class WebBridgeNode(Node):
                 "has_camera": self._latest_jpeg_b64 is not None,
                 "has_gps": self._latest_gps is not None,
                 "has_imu": self._latest_imu_yaw_deg is not None,
+                "has_lidar": self._latest_lidar_scan is not None
+                and (time.monotonic() - self._latest_lidar_monotonic) < 3.0,
             }
 
 
@@ -421,6 +471,20 @@ def create_app(node: WebBridgeNode) -> FastAPI:
                 if payload is not None:
                     await websocket.send_json(payload)
                 await asyncio.sleep(0.5)
+        except (WebSocketDisconnect, asyncio.CancelledError):
+            pass
+
+    @app.websocket("/socket-lidar")
+    async def socket_lidar(websocket: WebSocket):
+        await websocket.accept()
+        last_seq = -1
+        try:
+            while not node.is_shutting_down:
+                seq, scan = node.get_latest_lidar_scan()
+                if scan is not None and seq != last_seq:
+                    last_seq = seq
+                    await websocket.send_json(scan)
+                await asyncio.sleep(0.1)  # ~10 Hz máx
         except (WebSocketDisconnect, asyncio.CancelledError):
             pass
 
