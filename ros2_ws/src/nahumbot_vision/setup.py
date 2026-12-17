@@ -21,6 +21,8 @@ setup(
     entry_points={
         'console_scripts': [
             'camera_node = nahumbot_vision.camera_node:main',
+            'trash_detector_node = nahumbot_vision.trash_detector_node:main',
+            'visual_servoing_node = nahumbot_vision.visual_servoing_node:main',
         ],
     },
 )

@@ -19,6 +19,8 @@ setup(
     description='Control del mecanismo de recoleccion (compuerta con servos).',
     license='MIT',
     entry_points={
-        'console_scripts': [],
+        'console_scripts': [
+            'collector_node = nahumbot_collector.collector_node:main',
+        ],
     },
 )

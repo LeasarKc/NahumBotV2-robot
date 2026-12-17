@@ -1,0 +1,12 @@
+# Goal
+float32 open_duration_s
+string mode
+---
+# Result
+bool success
+bool capture_confirmed
+string message
+---
+# Feedback
+string phase
+float32 progress

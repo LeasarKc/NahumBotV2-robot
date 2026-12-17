@@ -1,0 +1,31 @@
+trash_detector_node:
+  ros__parameters:
+    backend: "hsv"           # "hsv" (rápido / sim) o "yolo" (Ultralytics .pt/.onnx)
+    model_path: "yolo11n.pt"
+    conf_threshold: 0.35
+    imgsz: 640
+    target_classes: ""       # vacío = todas las clases (ej. "bottle" para solo botellas)
+    image_topic: "/camera/image_raw/compressed"
+    publish_debug_image: true
+    debug_jpeg_quality: 75
+    enabled: true
+    hfov_deg: 66.0
+    ref_object_width_m: 0.08
+
+visual_servoing_node:
+  ros__parameters:
+    enabled: false
+    kp_angular: 0.8
+    max_angular: 0.6
+    forward_speed: 0.35
+    stop_distance_m: 0.45
+    center_deadband: 0.08
+    target_timeout_s: 0.7
+
+collector_node:
+  ros__parameters:
+    use_sim: true
+    default_open_duration_s: 2.5
+    servo_pin: 12
+    open_pulse_us: 2000
+    close_pulse_us: 1000

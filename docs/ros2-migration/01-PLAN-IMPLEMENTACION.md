@@ -95,25 +95,25 @@
 **Objetivo:** Desacoplar la detección visual del control de motores e implementar el nodo de recolección con interfaz abstracta (compuerta con servos por defecto).
 
 ### 3.1 Interfaces de Visión y Recolección (`nahumbot_interfaces`)
-- [ ] Definir `msg/TrashDetection.msg` (clase, confianza, `cx_norm`, `cy_norm`, ancho/alto normalizados, distancia estimada, ángulo horizontal estimado).
-- [ ] Definir `msg/TrashDetectionArray.msg` (header + lista de `TrashDetection`).
-- [ ] Definir `msg/CollectorStatus.msg` (estado de compuerta, activo, falla, y campo opcional `capture_confirmed` para futuro sensor de cesta).
-- [ ] Definir `action/CollectTrash.action` (goal: timeout/modo; feedback: fase y progreso; result: éxito, `capture_confirmed` y mensaje).
+- [x] Definir `msg/TrashDetection.msg` (clase, confianza, `cx_norm`, `cy_norm`, ancho/alto normalizados, distancia estimada, ángulo horizontal estimado).
+- [x] Definir `msg/TrashDetectionArray.msg` (header, `backend`, `inference_ms` + lista de `TrashDetection`).
+- [x] Definir `msg/CollectorStatus.msg` (estado de compuerta, activo, `use_sim`, `total_collected`, y campo opcional `capture_confirmed` para futuro sensor de cesta).
+- [x] Definir `action/CollectTrash.action` (goal: duración/modo; feedback: fase y progreso; result: éxito, `capture_confirmed` y mensaje).
 
 ### 3.2 Percepción y Control Visual (`nahumbot_vision`)
-- [ ] Crear `trash_detector_node` compatible tanto con **Pi 5 + AI HAT** (local) como con **Jetson Nano embarcada** (nodo remoto en mismo `ROS_DOMAIN_ID`):
-  - [ ] Suscribe a `/camera/image_raw` y publica `/vision/detections` (`TrashDetectionArray`) y `/vision/debug_image` (opcional).
-  - [ ] **Paso 3.2a:** Backend HSV inicial (migrando `src/motor/ball_follower.py`) para validar el pipeline completo.
-  - [ ] **Paso 3.2b:** Backend ML para botellas/plástico flotante (YOLO optimizado para AI HAT Hailo o Jetson Nano TensorRT/ONNX).
-- [ ] Crear `visual_servoing_node`:
-  - [ ] Suscribe a `/vision/detections` y publica `/cmd_vel_vision` con control proporcional (P/PD) sobre error horizontal y distancia estimada cuando está habilitado por la misión.
+- [x] Crear `trash_detector_node` compatible tanto con **Pi 5 + AI HAT** (local) como con **Jetson Orin Nano** (nodo remoto en mismo `ROS_DOMAIN_ID=42` suscribiendo a `/camera/image_raw/compressed`):
+  - [x] Suscribe a `/camera/image_raw/compressed` y publica `/vision/detections` (`TrashDetectionArray`) y `/vision/debug_image` (`CompressedImage` con bounding boxes, etiquetas y latencia ms).
+  - [x] **Paso 3.2a:** Backend HSV implementado para validar el pipeline completo en simulación.
+  - [x] **Paso 3.2b:** Backend YOLO genérico (`backend:=yolo`, `model_path:=yolo11n.pt` o cualquier `.pt`/`.onnx`/`.engine`) implementado y listo para conectar modelos definitivos al terminar entrenamiento.
+- [x] Crear `visual_servoing_node`:
+  - [x] Suscribe a `/vision/detections` y publica `/cmd_vel_vision` con control proporcional cuando está habilitado (`/vision/set_servoing_enabled`).
 
 ### 3.3 Sistema de Recolección (`nahumbot_collector`)
-- [ ] Definir pines PWM y ángulos de apertura/cierre de los servos de la compuerta (o controlador PCA9685 / GPIO).
-- [ ] Crear `collector_node`:
-  - [ ] Action Server `/collector/collect` (`CollectTrash.action`): secuencia abrir compuerta → esperar entrada → cerrar compuerta (con soporte `use_sim:=true`).
-  - [ ] Servicio `/collector/set_gate` (`std_srvs/SetBool`: `true`=abrir, `false`=cerrar) para pruebas manuales.
-  - [ ] Publicador `/collector/status` (dejando abierta la lectura de un futuro sensor de confirmación de captura).
+- [ ] Definir el diseño mecánico y pines PWM de los servos de la compuerta (pendiente de construcción).
+- [x] Crear `collector_node`:
+  - [x] Action Server `/collector/collect` (`CollectTrash.action`): secuencia abrir compuerta → esperar entrada (cancelable) → cerrar compuerta (con soporte `use_sim:=true`).
+  - [x] Servicio `/collector/set_gate` (`std_srvs/SetBool`: `true`=abrir, `false`=cerrar) para pruebas manuales.
+  - [x] Publicador `/collector/status` + panel de pruebas en el frontend (`CollectorPanel.tsx`) y toggle de etiquetas IA en `VideoFeed.tsx`.
 
 ### 3.4 Verificación Fase 3
 - [ ] Con una botella frente a la cámara, comprobar detección en `/vision/detections`, generación de `/cmd_vel_vision` y ejecución completa de `/collector/collect`.

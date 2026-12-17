@@ -14,9 +14,11 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import Response
 from geojson import Point
 from geometry_msgs.msg import Twist, TwistStamped
-from nahumbot_interfaces.msg import PropulsionStatus
+from nahumbot_interfaces.action import CollectTrash
+from nahumbot_interfaces.msg import CollectorStatus, PropulsionStatus, TrashDetectionArray
 from pydantic import BaseModel
 import rclpy
+from rclpy.action import ActionClient
 from rclpy.node import Node
 from rclpy.qos import (
     QoSHistoryPolicy,
@@ -46,6 +48,19 @@ class CommandMode(BaseModel):
 
 class ArmCommand(BaseModel):
     arm: bool
+
+
+class ToggleCommand(BaseModel):
+    enabled: bool
+
+
+class GateCommand(BaseModel):
+    open: bool
+
+
+class CollectCommand(BaseModel):
+    open_duration_s: float = 2.5
+    mode: str = "default"
 
 
 def _quaternion_to_yaw_deg(x: float, y: float, z: float, w: float) -> float:
@@ -91,6 +106,23 @@ class WebBridgeNode(Node):
         # Caché de sensores para WebSockets
         self._latest_jpeg_b64: Optional[str] = None
         self._latest_frame_seq: int = 0
+        self._latest_debug_jpeg_b64: Optional[str] = None
+        self._latest_debug_seq: int = 0
+        self._latest_debug_monotonic: float = 0.0
+        self.vision_overlay_enabled: bool = True
+        self._latest_vision_status: dict = {
+            "backend": "none",
+            "inference_ms": 0.0,
+            "detections": [],
+        }
+        self._collector_status: dict = {
+            "state": "CLOSED",
+            "gate_open": False,
+            "active": False,
+            "use_sim": True,
+            "capture_confirmed": False,
+            "total_collected": 0,
+        }
         self._latest_gps: Optional[dict] = None
         self._latest_speed_ms: float = 0.0
         self._latest_gps_course_deg: float = 0.0
@@ -124,9 +156,21 @@ class WebBridgeNode(Node):
         self._scan_sub = self.create_subscription(
             LaserScan, "/scan", self._on_lidar_scan, qos_profile_sensor_data
         )
+        self._debug_cam_sub = self.create_subscription(
+            CompressedImage, "/vision/debug_image", self._on_vision_debug_image, qos_profile_sensor_data
+        )
+        self._det_sub = self.create_subscription(
+            TrashDetectionArray, "/vision/detections", self._on_vision_detections, 10
+        )
+        self._collector_sub = self.create_subscription(
+            CollectorStatus, "/collector/status", self._on_collector_status, 10
+        )
 
         self._arm_client = self.create_client(SetBool, "/propulsion/arm")
         self._estop_client = self.create_client(Trigger, "/propulsion/estop")
+        self._gate_client = self.create_client(SetBool, "/collector/set_gate")
+        self._servoing_client = self.create_client(SetBool, "/vision/set_servoing_enabled")
+        self._collect_action_client = ActionClient(self, CollectTrash, "/collector/collect")
 
         self._cmd_timer = self.create_timer(1.0 / cmd_rate_hz, self._publish_active_cmd)
 
@@ -154,6 +198,45 @@ class WebBridgeNode(Node):
         with self._lock:
             self._latest_jpeg_b64 = b64
             self._latest_frame_seq += 1
+
+    def _on_vision_debug_image(self, msg: CompressedImage) -> None:
+        if not msg.data:
+            return
+        b64 = base64.b64encode(bytes(msg.data)).decode("ascii")
+        with self._lock:
+            self._latest_debug_jpeg_b64 = b64
+            self._latest_debug_seq += 1
+            self._latest_debug_monotonic = time.monotonic()
+
+    def _on_vision_detections(self, msg: TrashDetectionArray) -> None:
+        dets = [
+            {
+                "label": d.label,
+                "confidence": round(float(d.confidence), 3),
+                "cx_norm": round(float(d.cx_norm), 3),
+                "cy_norm": round(float(d.cy_norm), 3),
+                "distance_m": round(float(d.distance_m), 2),
+                "bearing_rad": round(float(d.bearing_rad), 3),
+            }
+            for d in msg.detections[:10]
+        ]
+        with self._lock:
+            self._latest_vision_status = {
+                "backend": str(msg.backend),
+                "inference_ms": round(float(msg.inference_ms), 1),
+                "detections": dets,
+            }
+
+    def _on_collector_status(self, msg: CollectorStatus) -> None:
+        with self._lock:
+            self._collector_status = {
+                "state": str(msg.state),
+                "gate_open": bool(msg.gate_open),
+                "active": bool(msg.active),
+                "use_sim": bool(msg.use_sim),
+                "capture_confirmed": bool(msg.capture_confirmed),
+                "total_collected": int(msg.total_collected),
+            }
 
     def _on_gps_fix(self, msg: NavSatFix) -> None:
         var_x = float(msg.position_covariance[0])
@@ -230,7 +313,13 @@ class WebBridgeNode(Node):
 
     def get_latest_frame(self) -> tuple:
         with self._lock:
-            return self._latest_frame_seq, self._latest_jpeg_b64
+            if (
+                self.vision_overlay_enabled
+                and self._latest_debug_jpeg_b64 is not None
+                and (time.monotonic() - self._latest_debug_monotonic) < 2.5
+            ):
+                return f"dbg:{self._latest_debug_seq}", self._latest_debug_jpeg_b64
+            return f"raw:{self._latest_frame_seq}", self._latest_jpeg_b64
 
     def get_latest_location_payload(self) -> Optional[dict]:
         with self._lock:
@@ -345,6 +434,53 @@ class WebBridgeNode(Node):
         res = future.result()
         return {"status": "success" if res.success else "error", "message": res.message}
 
+    def set_vision_overlay(self, enabled: bool) -> bool:
+        with self._lock:
+            self.vision_overlay_enabled = bool(enabled)
+            return self.vision_overlay_enabled
+
+    def call_visual_servoing(self, enabled: bool) -> dict:
+        if not self._servoing_client.wait_for_service(timeout_sec=1.0):
+            return {"status": "error", "message": "Servicio /vision/set_servoing_enabled no disponible"}
+        req = SetBool.Request()
+        req.data = bool(enabled)
+        future = self._servoing_client.call_async(req)
+        done = threading.Event()
+        future.add_done_callback(lambda _f: done.set())
+        if not done.wait(timeout=2.0):
+            return {"status": "error", "message": "Timeout llamando a /vision/set_servoing_enabled"}
+        res = future.result()
+        return {"status": "success" if res.success else "error", "message": res.message}
+
+    def call_collector_gate(self, open_gate: bool) -> dict:
+        if not self._gate_client.wait_for_service(timeout_sec=1.0):
+            return {"status": "error", "message": "Servicio /collector/set_gate no disponible"}
+        req = SetBool.Request()
+        req.data = bool(open_gate)
+        future = self._gate_client.call_async(req)
+        done = threading.Event()
+        future.add_done_callback(lambda _f: done.set())
+        if not done.wait(timeout=2.0):
+            return {"status": "error", "message": "Timeout llamando a /collector/set_gate"}
+        res = future.result()
+        return {"status": "success" if res.success else "error", "message": res.message}
+
+    def trigger_collect_action(self, open_duration_s: float = 2.5, mode: str = "default") -> dict:
+        if not self._collect_action_client.wait_for_server(timeout_sec=1.0):
+            return {"status": "error", "message": "Action server /collector/collect no disponible"}
+        goal = CollectTrash.Goal()
+        goal.open_duration_s = float(open_duration_s)
+        goal.mode = str(mode)
+        send_future = self._collect_action_client.send_goal_async(goal)
+        done = threading.Event()
+        send_future.add_done_callback(lambda _f: done.set())
+        if not done.wait(timeout=2.0):
+            return {"status": "error", "message": "Timeout enviando goal /collector/collect"}
+        goal_handle = send_future.result()
+        if not goal_handle or not goal_handle.accepted:
+            return {"status": "error", "message": "Goal /collector/collect rechazado (ya hay una recolección activa)"}
+        return {"status": "success", "message": "Secuencia de recolección iniciada."}
+
     def get_current_status(self) -> dict:
         with self._lock:
             return {
@@ -353,6 +489,13 @@ class WebBridgeNode(Node):
                 "current_action": self.current_action,
                 "movement_speed": self.movement_speed,
                 "propulsion": dict(self._propulsion_status),
+                "vision": {
+                    "overlay_enabled": self.vision_overlay_enabled,
+                    "has_debug_image": self._latest_debug_jpeg_b64 is not None
+                    and (time.monotonic() - self._latest_debug_monotonic) < 2.5,
+                    **self._latest_vision_status,
+                },
+                "collector": dict(self._collector_status),
                 "has_camera": self._latest_jpeg_b64 is not None,
                 "has_gps": self._latest_gps is not None,
                 "has_imu": self._latest_imu_yaw_deg is not None,
@@ -429,6 +572,33 @@ def create_app(node: WebBridgeNode) -> FastAPI:
     @app.post("/arm")
     def arm(command: ArmCommand):
         result = node.call_arm(command.arm)
+        result["current_status"] = node.get_current_status()
+        return result
+
+    @app.put("/vision/overlay")
+    def vision_overlay(command: ToggleCommand):
+        enabled = node.set_vision_overlay(command.enabled)
+        return {
+            "status": "success",
+            "overlay_enabled": enabled,
+            "current_status": node.get_current_status(),
+        }
+
+    @app.put("/vision/servoing")
+    def vision_servoing(command: ToggleCommand):
+        result = node.call_visual_servoing(command.enabled)
+        result["current_status"] = node.get_current_status()
+        return result
+
+    @app.post("/collector/gate")
+    def collector_gate(command: GateCommand):
+        result = node.call_collector_gate(command.open)
+        result["current_status"] = node.get_current_status()
+        return result
+
+    @app.post("/collector/collect")
+    def collector_collect(command: CollectCommand):
+        result = node.trigger_collect_action(command.open_duration_s, command.mode)
         result["current_status"] = node.get_current_status()
         return result
 

@@ -161,3 +161,49 @@ Cada vez que un agente termine cambios en este PC:
 - [x] Probados y validados ambos modelos por USB con `lidar_test.launch.py` y el visor **"Solo LiDAR"** en el frontend (2026-12-17).
 - [x] Decisión preliminar: preferencia por **LDROBOT STL-19P (LD19)** por mayor alcance (`12 m`) y formato más compacto (`Casi Seguro`).
 - [ ] *(Cuando se monte definitivamente en el casco)* Medir coordenadas físicas de `lidar_link` en `nahumbot.urdf.xacro` y ajustar `angle_offset_deg` si aplica.
+
+---
+
+## Fase 3 — Pruebas de Visión IA (HSV / YOLO), Seguimiento Visual y Recolección ⏳
+
+### Paso 1: Sincronizar y compilar las nuevas interfaces y nodos
+- [ ] Hacer `git push` desde el PC en `NahumBotV2-robot` y `git pull` en la Raspberry Pi 5.
+- [ ] Entrar al contenedor ROS 2, compilar y recargar entorno (**obligatorio `source install/setup.bash`** por los nuevos `.msg`/`.action`):
+  ```bash
+  cd ~/Desktop/NahumBotV2-robot/docker
+  docker compose run --rm nahumbot_ros2
+  # Dentro del contenedor:
+  colcon build --symlink-install
+  source install/setup.bash
+  ```
+
+### Paso 2: Prueba A — Simulación completa (HSV + Etiquetas en Frontend + Compuerta + Seguimiento)
+- [ ] Dentro del contenedor, lanzar Fase 3 en simulación:
+  ```bash
+  ros2 launch nahumbot_bringup bringup_phase3.launch.py use_sim:=true detector_backend:=hsv
+  ```
+- [ ] Reiniciar `NahumBotV2-node-backend` y `NahumBotV2-frontend` en tu PC y comprobar:
+  1. En **Cámara y Visión IA**: debe verse el círculo verde simulado **encerrado en un bounding box** con etiqueta `green_target`, distancia estimada y latencia `ms`. Probar el botón **Etiquetas IA: ON/OFF**.
+  2. En **Recolección y Seguimiento Visual**: probar **Abrir**, **Cerrar**, **Recolectar (Action)** (debe pasar por `OPENING -> COLLECTING -> CLOSED` e incrementar el contador `Recolectadas`).
+  3. Activar **Seguimiento IA: ON** y observar en la barra de propulsión cómo cambian los pulsos `Izq / Der` siguiendo automáticamente el círculo verde (y cómo un comando manual sigue teniendo prioridad vía `twist_mux`).
+
+### Paso 3: Prueba B — Probar con un modelo YOLO real (`yolo11n.pt`) y cámara real `ov64a40`
+- [ ] *(Opción 1 — En la propia Pi 5 dentro del contenedor Docker para probar el flujo rápido en CPU)*:
+  ```bash
+  pip3 install --break-system-packages ultralytics
+  # En el host de la Pi 5 tener corriendo: python3 docker/host_camera_stream.py --width 640 --height 480 --fps 15
+  # Dentro del contenedor Docker:
+  ros2 launch nahumbot_bringup bringup_phase3.launch.py use_sim:=false max_speed_pct:=35.0 detector_backend:=yolo model_path:=yolo11n.pt target_classes:=""
+  ```
+  *(La primera vez descarga automáticamente `yolo11n.pt` ~6 MB; con `target_classes:=""` detectará botellas, personas, celulares, tazas, etc. Para filtrar solo botellas usa `target_classes:=bottle`.)*
+- [ ] *(Opción 2 — Con **Jetson Orin Nano** en red local como acelerador)*:
+  1. En la **Pi 5**: lanzar con `enable_detector:=false` (la Pi solo publica `/camera/image_raw/compressed` y recibe `/vision/debug_image` + `/vision/detections`):
+     ```bash
+     ros2 launch nahumbot_bringup bringup_phase3.launch.py use_sim:=false enable_detector:=false
+     ```
+  2. En la **Jetson Orin Nano** (misma red local y `export ROS_DOMAIN_ID=42`), correr solo `trash_detector_node` con `backend:=yolo` y `model_path:=yolo11n.pt`:
+     ```bash
+     export ROS_DOMAIN_ID=42
+     ros2 run nahumbot_vision trash_detector_node --ros-args -p backend:=yolo -p model_path:=yolo11n.pt -p target_classes:=""
+     ```
+  3. Al instante verás las cajas etiquetadas calculadas por la Jetson apareciendo en el frontend conectado a la Pi 5.
