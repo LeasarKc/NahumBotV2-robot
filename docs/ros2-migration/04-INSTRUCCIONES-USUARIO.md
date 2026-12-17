@@ -152,39 +152,12 @@ Cada vez que un agente termine cambios en este PC:
 
 ---
 
-## Fase 5 (Adelantada) — Integración y Visualización de LiDAR 2D (`/scan`) ⏳
+## Fase 5 (Adelantada) — Integración y Visualización de LiDAR 2D (`/scan`) ✅
 
-### Paso 1: Probar el visor Radar 2D en simulación (`lidar_sim_node`)
-- [ ] Hacer `git push` desde el PC en `NahumBotV2-robot` y `git pull` en la Pi 5.
-- [ ] Como se agregó el ejecutable nuevo `lidar_sim_node`, recompilar una vez dentro del contenedor:
-  ```bash
-  cd ~/Desktop/NahumBotV2-robot/docker
-  docker compose run --rm nahumbot_ros2
-  # Dentro del contenedor:
-  colcon build --symlink-install
-  source install/setup.bash
-  ros2 launch nahumbot_bringup bringup_sensors.launch.py use_sim:=true
-  ```
-- [ ] En tu PC, reiniciar `NahumBotV2-node-backend` y `NahumBotV2-frontend`:
-  - Verificar en consola del Node backend que conecta al WebSocket de **LiDAR** (`/socket-lidar`).
-  - En el frontend, verificar el panel **LiDAR 2D (`/scan`)**: debe mostrar ~10 Hz, el muelle a estribor, la boya fija y el obstáculo móvil cambiando de color según distancia (`<1m` rojo, `<2.5m` ámbar, `>2.5m` cian).
+### Paso 1: Probar el visor Radar 2D en simulación (`lidar_sim_node`) ✅
+- [x] Recompilar workspace (`colcon build --symlink-install`), probar `lidar_sim_node` y verificar radar 2D en el frontend.
 
-### Paso 2: Conectar y comparar los LiDAR físicos (**LDROBOT STL-19P / LD19** vs **FHL-LD20**)
-Ambos modelos usan el mismo driver `ldlidar_node` (`230400 baud`, paquetes de 47 bytes + CRC-8) y se conectan por **USB** usando el adaptador USB-Serial de su caja (`/dev/ttyUSB0`).
-
-- [ ] Conectar el **STL-19P (LD19)** por USB a la Raspberry Pi 5 y confirmar en el host que aparece el puerto:
-  ```bash
-  ls -la /dev/ttyUSB*
-  ```
-- [ ] Dentro del contenedor Docker, recompilar (para registrar `ldlidar_node` y `lidar_test.launch.py`) y lanzar solo el LiDAR + visor web (sin encender motores):
-  ```bash
-  colcon build --symlink-install
-  source install/setup.bash
-  ros2 launch nahumbot_bringup lidar_test.launch.py use_sim:=false range_max:=12.0
-  ```
-- [ ] En el frontend, seleccionar el preset **"Solo LiDAR"** y evaluar el **STL-19P (LD19)** (Hz, alcance, estabilidad de puntos, ruido en interiores/exteriores).
-- [ ] Para comparar con el **FHL-LD20**: simplemente **desenchufa el STL-19P y enchufa el FHL-LD20** por USB (el nodo reconecta automáticamente en ~2s, o relanza con `range_max:=8.0` si prefieres limitar su escala):
-  ```bash
-  ros2 launch nahumbot_bringup lidar_test.launch.py use_sim:=false range_max:=8.0
-  ```
-- [ ] *(Si la flecha física del LiDAR apunta hacia atrás o hacia un lado al montarlo en el casco)* Ajustar la orientación en tiempo de lanzamiento con `angle_offset_deg:=90.0` (o `180.0` / `-90.0`).
+### Paso 2: Conectar y comparar los LiDAR físicos (**LDROBOT STL-19P / LD19** vs **FHL-LD20**) ✅
+- [x] Probados y validados ambos modelos por USB con `lidar_test.launch.py` y el visor **"Solo LiDAR"** en el frontend (2026-12-17).
+- [x] Decisión preliminar: preferencia por **LDROBOT STL-19P (LD19)** por mayor alcance (`12 m`) y formato más compacto (`Casi Seguro`).
+- [ ] *(Cuando se monte definitivamente en el casco)* Medir coordenadas físicas de `lidar_link` en `nahumbot.urdf.xacro` y ajustar `angle_offset_deg` si aplica.

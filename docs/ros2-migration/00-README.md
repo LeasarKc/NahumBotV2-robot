@@ -14,6 +14,7 @@ Esta carpeta contiene toda la documentación viva y el plan paso a paso para mig
 | [02-ARQUITECTURA-Y-CONTRATOS.md](./02-ARQUITECTURA-Y-CONTRATOS.md) | Especificación de paquetes, nodos, tópicos, servicios, acciones, TF2, FSM del coordinador y mapeo con el código legacy. | Al diseñar o implementar cualquier nodo, mensaje o puente. |
 | [03-CONSIDERACIONES-AGENTES.md](./03-CONSIDERACIONES-AGENTES.md) | Reglas críticas para agentes: desarrollo en PC Windows vs despliegue en Raspberry Pi 5 (Docker), pinout, seguridad de ESCs, simulación y convenciones. | **Obligatorio antes de escribir o modificar código.** |
 | [04-INSTRUCCIONES-USUARIO.md](./04-INSTRUCCIONES-USUARIO.md) | Comandos exactos que debe ejecutar el usuario en el PC o en la Raspberry Pi 5 tras cada avance, con checkboxes de seguimiento. | **Actualizar siempre que el usuario deba compilar, configurar o probar algo.** |
+| [05-DECISIONES-HARDWARE-Y-SOFTWARE.md](./05-DECISIONES-HARDWARE-Y-SOFTWARE.md) | Registro vivo de hardware específico, opciones evaluadas, elección resaltada y nivel de certeza (**Definitivo**, **Casi Seguro**, **Considerado**) por módulo, incluyendo modelos de IA. | Al evaluar, elegir o cambiar hardware o modelos de IA. |
 
 ---
 
